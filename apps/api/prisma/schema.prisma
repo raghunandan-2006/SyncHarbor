@@ -1,0 +1,62 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Account {
+  id         String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email      String          @unique @db.VarChar(254)
+  enabled    Boolean         @default(true)
+  createdAt  DateTime        @default(now()) @db.Timestamptz(3)
+  profile    Profile?
+  credential Credential?
+  sessions   Session[]
+  events     SecurityEvent[]
+}
+
+model Profile {
+  accountId   String  @id @db.Uuid
+  account     Account @relation(fields: [accountId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  displayName String  @db.VarChar(64)
+  theme       String  @default("system")
+  revision    Int     @default(1)
+}
+
+model Credential {
+  accountId    String   @id @db.Uuid
+  account      Account  @relation(fields: [accountId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  passwordHash String   @db.VarChar(256)
+  revision     Int      @default(1)
+  changedAt    DateTime @default(now()) @db.Timestamptz(3)
+}
+
+model Session {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  accountId   String    @db.Uuid
+  account     Account   @relation(fields: [accountId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  tokenDigest String    @unique @db.Char(64)
+  csrfDigest  String    @db.Char(64)
+  issuedAt    DateTime  @db.Timestamptz(3)
+  activeAt    DateTime  @db.Timestamptz(3)
+  expiresAt   DateTime  @db.Timestamptz(3)
+  revokedAt   DateTime? @db.Timestamptz(3)
+
+  @@index([accountId, expiresAt])
+}
+
+model SecurityEvent {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  accountId String?  @db.Uuid
+  account   Account? @relation(fields: [accountId], references: [id], onDelete: SetNull, onUpdate: Restrict)
+  kind      String   @db.VarChar(32)
+  requestId String   @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([createdAt])
+}

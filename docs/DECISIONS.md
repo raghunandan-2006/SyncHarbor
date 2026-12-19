@@ -1,0 +1,65 @@
+# Decision record and compatibility review
+
+## Phase 2 addendum · 2026-12-19
+
+| ID | Choice | Evidence and trade-off |
+| --- | --- | --- |
+| D16 | Use Node 24.24.0 crypto.argon2 and a single explicit PHC format. | No new native package. The Node API is release-candidate level. Pin the runtime and keep verification tests. [Cost and limits](SECURITY.md) and [measurements](PHASE_2.md) justify 64 MiB and bounded concurrency. |
+| D17 | Separate random migration and runtime credentials per cluster. Prisma deploys reviewed transaction SQL with column grants. | The first failing registration proved ORM default writes exceeded the grant. Use a parameterized email-only insert and database defaults. No shared administrator connection, schema push or reset. |
+| D18 | Account-scoped advisory locks, credential revisions, current-password confirmation within change and server-side cookie revocation. | No extra reusable reauthentication token or JWT. The account lock adds contention but keeps issuance and credential replacement ordered. P3 needs additional scoped locking and ownership confirmation. |
+| D19 | One process, bounded memory throttles and explicit loopback test ports 4417 and 4418. | Preserves occupied development ports, keeps tests isolated and avoids Redis. Limits reset at process restart. [Evidence](PHASE_2.md) covers the three browser engines. No new packages, installations or spend. |
+
+The earlier baseline follows.
+
+**Phase 1 decisions · 2026-12-19.** See the [installed matrix and experiments](PHASE_1.md).
+
+| ID | Choice and evidence | Cost and alternative |
+| --- | --- | --- |
+| D16 | Keep Node 24.24.0 project-local beside the system Node 26. npm strict peers and a clean lockfile build passed. Compile Nest with tsc and test emitted ESM to preserve metadata. | Extra compile time avoids a second decorator transformer and a system runtime change. |
+| D17 | Use matching Prisma 7.10.1 packages, native pg adapter and model-free schema. Pin Effect 3.22.6 under @prisma/config following [GHSA-7589-6fvf-x4pw](https://github.com/advisories/GHSA-7589-6fvf-x4pw). Generation, real probes and audit passed. | Review this override on each Prisma update. A forced downgrade to Prisma 6 would reverse the approved adapter decision. |
+| D18 | Native dialog, disclosure, select and explicit link tab stops. React handles local state. Hash navigation supports Back without server rewrites. Lucide supplies icons. CSS and a seeded canvas supply the identity. | Keyboard regression checks replace dependence on a large UI kit. Revisit routing at the first protected route boundary. |
+| D19 | Test the UI in Playwright with axe and production assets. Use Vitest for pure and HTTP tests. CI pins checkout and setup-node commits. | Real engines add download and run time. No separate simulated DOM or paid service. |
+| D20 | Use pre-existing project volumes with postgres:17-bookworm, fixed loopback bindings and generated passwords. The runtime database user is the local bootstrap role for each health-only database. | The image tag can move. Record the digest on setup. Split privileges and prove migration safety before identity storage. |
+
+### Phase 0 research record
+
+**Reviewed 2026-12-19 · planning baseline.** The choices below favor a small, independently demonstrable system. Official reference checks establish documented support, not that any particular lockfile builds. Recheck supported releases, security advisories, licenses, Node engines, peer ranges and actual target OS in P1 and before deployment.
+
+## Baseline choices
+
+| ID | Decision and reason | Cost, alternative and reconsideration trigger |
+| --- | --- | --- |
+| D01 | React 19 + strict TypeScript 5.9, Vite 8 SPA. The editor is highly interactive; shared protocol types and a small static shell fit offline navigation. | Runtime validation is still required. No SSR framework until public SEO or rendering needs outweigh a second runtime model. |
+| D02 | Tailwind CSS 4 via its Vite integration, CSS custom properties, semantic components and native controls. | Utilities do not confer accessibility. Avoid a prefabricated dashboard kit. Verify focus, contrast, browser support and both themes. |
+| D03 | TanStack Query 5 for online metadata caching, invalidation and bounded retries. React state/context for view-local UI. **Do not start with Zustand.** | Neither query persistence nor a global store is the document journal. Consider Zustand only for demonstrated cross-panel UI complexity, never a second editor model. |
+| D04 | Tiptap 3 open-source React editor, shared schema, Collaboration and CollaborationCaret, Yjs 13 candidate with compatible awareness bindings. | Headless tooling gives design control but requires schema compatibility, caret-provider tests and validation. Avoid hosted/pro extensions and custom merge algorithms. Pin one compatible Yjs copy. |
+| D05 | IndexedDB for transactional local updates, outbox and receipts; service worker and Cache Storage only for static assets; BroadcastChannel for hints. | localStorage is synchronous and not suited to binary journals. Evaluate y-indexeddb as a reference, not a second independent writer: its persistence alone does not give atomic app-specific pending state and server receipts. |
+| D06 | Latest patched Node 24 LTS **at least 24.15**, native ESM, NestJS 12 modular monolith. Module boundaries, guards, injection and test seams justify the framework. | More structure than bare HTTP. Validate decorator metadata in both build and tests, ESM imports and generated Prisma client. Do not split services for résumé value. |
+| D07 | Versioned REST for resource commands and reads; native WebSockets via Nest and ws for document updates and presence. | REST alone cannot stream low-latency edits. A thin provider costs protocol work but permits commit acknowledgements and access fencing. Do not treat a stock relay as durable storage. No Socket.IO client/server mismatch. |
+| D08 | PostgreSQL 17 candidate, Prisma ORM 7 with matching client, PostgreSQL driver adapter and pg. Relational constraints, transactions, binary storage and full-text search in one system. | Some locks, indexes, triggers and migrations need reviewed SQL. Avoid SQLite for concurrent-write acceptance tests, separate search services and duplicate JSON truth. |
+| D09 | Opaque database-backed sessions, not long-lived bearer JWTs. Use vetted Argon2id and same-origin cookies. | Revocation requires state reads, accepted for immediate control over open sockets. No client-held long-lived access token. |
+| D10 | No Redis or Pub/Sub initially. One room host plus durable PostgreSQL catch-up. | Revisit on measured multi-instance need. Redis Pub/Sub can lose a message; use it only as a wakeup with durable recovery and cross-instance authorization. |
+| D11 | No BullMQ initially. Keep required effects in the command transaction and rebuild optional projections with a bounded database scan. | BullMQ adds Redis, worker operations and retry/idempotency design. Revisit for proven backlog, long-running approved file processing or external delivery needing independent retry. |
+| D12 | Docker and Docker Compose for isolated, reproducible integration environments; GitHub Actions for proposed CI. | Use only after approval and a resource-isolation check. Local processes remain an alternative. Cap CI minutes and never make publishing a side effect of testing. |
+| D13 | Vitest for web, protocol and Nest ESM tests with Nest testing utilities; Playwright for real multi-context browser flows. **No parallel Jest suite.** | Jest is viable, especially for existing CommonJS Nest projects, but adds another transformer/configuration surface. Reconsider only after a documented runner incompatibility. |
+| D14 | Generation-fenced restores, workspace roles, online-only metadata and opt-in offline content. | More restrictive than arbitrary offline writes; avoids silent resurrection and accidental permission merges. Require human selection across a generation change. |
+| D15 | Same-origin single-instance demonstration, synthetic reset path and no paid dependencies on the critical path. | Free tiers change, sleep or disappear. Local demonstration is the fallback; no production availability or compliance claim. |
+
+## Official checks and remaining proofs
+
+| Source checked | Finding and consequence |
+| --- | --- |
+| [Node release line](https://nodejs.org/en/about/previous-releases) · [Vite guide](https://vite.dev/guide/) · [Nest migration guide](https://docs.nestjs.com/migration-guide) | Node 24 is LTS. Vite documents 20.19+ or 22.12+; Nest 12 distinguishes runtime support from newer generator requirements including 24.15+ on Node 24. Choose a patched 24.x meeting the stricter tooling floor, not an arbitrary “latest”. Nest documents ESM and Vitest guidance. |
+| [Prisma 7 system requirements](https://www.prisma.io/docs/orm/v7/reference/system-requirements) · [Prisma 7 upgrade guide](https://www.prisma.io/docs/orm/more/upgrade-guides/upgrading-versions/upgrading-to-prisma-7) | Prisma lists Node ^24.0.0 and TypeScript 5.4+ among supported choices. ESM and driver adapter setup are explicit; verify generated-client paths, pool limits and transaction behavior. |
+| [PostgreSQL locking](https://www.postgresql.org/docs/current/explicit-locking.html) · [Prisma database support](https://www.prisma.io/docs/orm/supported-databases) | PostgreSQL supports row-level locking; pin and test the specific PostgreSQL 17 image and driver combination, including raw lock queries and deferred checks. No claim of a tested migration. |
+| [Tailwind Vite setup](https://tailwindcss.com/docs/installation/using-vite) · [TanStack Query React setup](https://tanstack.com/query/latest/docs/framework/react/installation) | Tailwind documents its Vite plugin. Query requires React 18+, compatible in principle with the React 19 target. Verify exact peer resolution and browser matrix. |
+| [Tiptap React](https://tiptap.dev/docs/editor/getting-started/install/react) · [Collaboration](https://tiptap.dev/docs/editor/extensions/functionality/collaboration) · [CollaborationCaret](https://tiptap.dev/docs/editor/extensions/functionality/collaboration-caret) | React bindings use the ProseMirror package and StarterKit. Disable duplicate UndoRedo; carets expect a Yjs network provider. Prove the custom provider exposes compatible awareness and origin handling. |
+| [Yjs document updates](https://docs.yjs.dev/api/document-updates) · [relative positions](https://docs.yjs.dev/api/relative-positions) | Updates are commutative, associative and idempotent; state vectors support diffs. Relative positions track edits. Neither guarantees durable delivery, privilege enforcement or meaningful anchors after replacement. |
+| [Yjs offline](https://docs.yjs.dev/getting-started/allowing-offline-editing) · [MDN storage and eviction](https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria) · [service workers](https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API) | IndexedDB can persist changes, but quota failure and eviction are real. Service workers need a secure context; offline reload needs a cached shell, not just data. |
+| [Nest WebSocket adapters](https://docs.nestjs.com/websockets/adapter) · [Redis Pub/Sub](https://redis.io/docs/latest/develop/pubsub/) | Nest's ws adapter supports a custom parser; prove binary framing and outbound delivery explicitly. Redis Pub/Sub is at-most-once, not a durable edit log. |
+| [Vitest guide](https://vitest.dev/guide/) · [Playwright requirements](https://playwright.dev/docs/intro) | Vitest documents Vite ≥6.4 and Node ≥22.12; Playwright lists current 24.x and specific supported OS versions. Verify the local Windows edition and CI browser image before adopting the exact releases. |
+| [OWASP password storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) | Argon2id baseline is 19 MiB, two iterations, parallelism one. Benchmark against demo memory, do not weaken the minimum for a host. |
+
+### Proof gates
+
+P1: resolve and lock versions only after approval; test ESM, Nest injection, strict type checking, web build and browser launch. P2: validate Prisma generation and real PostgreSQL migrations. P5: require two-client caret, local undo, binary limits, malicious updates and crash recovery evidence before committing to the provider. P6: verify worker upgrades, IndexedDB atomicity and multi-tab recovery. P10: recheck zero-cost terms and hosting constraints rather than relying on this dated review.

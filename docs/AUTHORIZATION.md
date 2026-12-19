@@ -1,0 +1,62 @@
+# Authorization · deny by default
+
+## Phase 2 enforcement
+
+[SessionGuard](../apps/api/src/security.ts) authenticates a cookie against live enabled-account and session rows. [IdentityController](../apps/api/src/identity.ts) authorizes reads and writes from the verified principal. Profile fields are allowlisted, the password requires a current-password check, and session IDs are scoped to the caller. A foreign ID returns the same error as a missing one. Protected mutations recheck the session inside the transaction. PostgreSQL is authoritative.
+
+[Policy](../apps/api/src/policy.ts) tests the four role ceilings for ordinary active-workspace operations with scoped, active grants. Missing membership denies access. No endpoint currently grants or accepts a workspace role. Future callers must load the grant and lifecycle from PostgreSQL and apply the target-specific restrictions below. The ceiling alone cannot authorize invitations, owner transfers or archived actions. Those checks and membership workflows require P3 approval.
+
+Identity answers who holds a session; authorization decides what that account can do **now**. Scope is a workspace. There is no public document link, guest role, per-document override or privileged demo bypass. A viewer is a read-only collaborator, not a commenter.
+
+## Action matrix
+
+Administrator is shortened to Admin. A dash means deny. All actions require a valid session and an active grant unless an exception is explicitly stated.
+
+| Action in an active workspace | Owner | Admin | Editor | Viewer |
+| --- | --- | --- | --- | --- |
+| Read active documents, folders, boards, threads, versions, member display names, activity and scoped search | Yes | Yes | Yes | Yes |
+| Join a document and send bounded presence | Yes | Yes | Yes | Yes |
+| Export active document text or Markdown | Yes | Yes | Yes | Yes |
+| Create, rename, organize, edit content, make a version, archive or recover documents | Yes | Yes | Yes | — |
+| Create and move tasks, comment, reply, mention, resolve or reopen threads | Yes | Yes | Yes | — |
+| Restore an earlier version over the current document | Yes | Yes | — | — |
+| Read restricted audit log, rename workspace | Yes | Yes | — | — |
+| Invite, cancel invitations for, change roles of or remove editors and viewers | Yes | Yes | — | — |
+| Appoint, invite, demote or remove administrators | Yes | — | — | — |
+| Transfer ownership, archive or reopen workspace | Yes | — | — | — |
+| Leave workspace voluntarily | After transfer | Yes | Yes | Yes |
+| Conditional attachment upload / download | Both | Both | Both | Download |
+
+An admin may only change a non-owner, non-admin **from and to** editor/viewer, never promote self, edit another administrator or issue an owner invitation. Owner transfer is a separate reauthenticated atomic swap with an active successor; previous owner becomes administrator. No last-owner removal. Editing one's own profile, preferences, sessions and inbox does not confer workspace rights. An authenticated account can create a workspace or redeem a valid invitation without prior membership.
+
+## 8. Workspace authorization flow
+
+```mermaid
+flowchart TD
+  Request["REST request, socket frame or protected delivery"] --> Session{"Valid current session?"}
+  Session -->|No| Login["Require authentication"]
+  Session -->|Yes| Bind["Resolve target through workspace-scoped query"]
+  Bind --> Member{"Active membership and matching tenant?"}
+  Member -->|No| Hide["Return unavailable without disclosing existence"]
+  Member -->|Yes| State{"Lifecycle allows this action?"}
+  State -->|No| Block["Deny or return safe state conflict"]
+  State -->|Yes| Role{"Role, target and grant allow action?"}
+  Role -->|No| Block
+  Role -->|Yes| Kind{"Mutation?"}
+  Kind -->|No| Read["Scope fields and recheck before delivery"]
+  Kind -->|Yes| Lock["Lock and repeat policy with current rows"]
+  Lock --> Match{"Still allowed and preconditions match?"}
+  Match -->|No| Abort["Roll back and deny or request refresh"]
+  Match -->|Yes| Commit["Commit change and required audit"]
+  Commit --> Refresh["Invalidate affected subscriptions and caches"]
+```
+
+## Enforcement details
+
+- **One policy vocabulary:** session principal, requested action, resolved resource, workspace state, current grant, target role, generation and revision. Derive these server-side. A path workspace ID must match the stored parent; never trust a client-supplied owner, author, role or nested foreign key.
+- **Read isolation:** scope before pagination, counts, snippets and joins. Revalidate linked targets for mentions, activity, search, versions, exports and attachments. Member lists show display names and roles, not session data, email directories or invitation secrets. Personal inbox endpoints are recipient-only.
+- **Lifecycle:** archived workspaces deny ordinary access even to owners. Only the owner may list their archived workspace shells and reopen them. Archive increments affected grant revisions, closes rooms and freezes offline replay even after reopening. Document Trash is visible to document managers only for minimal listing and recovery, not ordinary editing or export. Recovery and version restoration are distinct actions.
+- **Invitations:** a random, single-use bearer link grants exactly the recorded role to the first eligible authenticated redeemer. It is not proof of email ownership. Display the destination and role before explicit acceptance. Check expiry, non-consumption, workspace status and issuer's continuing authority transactionally. Reject active members rather than changing their role. Rejoining increments grant revision. Never auto-redeem a link on GET.
+- **Revocation:** bump grant revision on every material membership change; fence protected commits as in [database design](DATABASE_DESIGN.md). Serialize access transitions with protected room delivery, discard queued stale sends and recheck before dispatch. A completed revocation forbids later protected writes and newly authorized sends; previously transmitted bytes cannot be recalled. Do not depend solely on disconnect notifications.
+- **Offline:** last known rights only control local affordances, not server rights. On reconnect recheck identity, grant, lifecycle and generation before any transfer. See [conflict policy](SYNCHRONIZATION.md). An untrusted device can retain previously disclosed bytes.
+- **Evidence:** test every matrix cell via the real transport, including direct-ID substitution, stale subscriptions, hidden controls, revoked sessions, admin target restrictions and transfer races. Include denials that return no resource details.

@@ -1,0 +1,69 @@
+# Local configuration and credentials. Only the reviewed root example is public.
+.env*
+!/.env.example
+.secrets/
+.aws/
+.codex/
+.pgpass
+pgpass.conf
+.pg_service.conf
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+
+# Local PostgreSQL storage and backup exports. Keep versioned Prisma SQL.
+pgdata/
+postgres-data/
+backups/
+*.dump
+*.backup
+*.sql.gz
+*.sql.zst
+*.dump.sql
+*.backup.sql
+
+# Workspace Node runtime, downloads, dependency caches and browser binaries
+.local/
+node_modules/
+.npm/
+.cache/
+.vite/
+.vite-temp/
+.eslintcache
+ms-playwright/
+.playwright/
+
+# Builds and generated Prisma clients
+dist/
+build/
+**/src/generated/
+*.tsbuildinfo
+
+# Local review captures, browser authentication state and test artifacts
+.review/
+screenshots/
+playwright/.auth/
+storageState.json
+playwright-report/
+blob-report/
+test-results/
+coverage/
+.nyc_output/
+*.webm
+trace.zip
+
+# Diagnostics, temporary files and editor state
+*.log
+*.log.*
+*.tmp
+*.bak
+*.swp
+*~
+tmp/
+temp/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

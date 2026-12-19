@@ -1,0 +1,10 @@
+node_modules
+.local
+dist
+.review
+test-results
+playwright-report
+coverage
+apps/api/src/generated
+package-lock.json
+*.md

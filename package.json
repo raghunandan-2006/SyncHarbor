@@ -1,0 +1,49 @@
+{
+  "name": "syncharbor",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": "^24.15.0"
+  },
+  "packageManager": "npm@11.21.3",
+  "overrides": {
+    "@prisma/config": {
+      "effect": "3.22.6"
+    }
+  },
+  "scripts": {
+    "db:setup": "node scripts/database.mjs setup",
+    "db:verify": "node scripts/database.mjs verify",
+    "db:init": "node scripts/init.mjs",
+    "db:up": "docker compose --env-file .env -f infra/compose.yml up -d --wait",
+    "db:stop": "docker compose --env-file .env -f infra/compose.yml stop",
+    "generate": "npm run generate -w @syncharbor/api",
+    "build:api": "npm run generate && npm run build -w @syncharbor/api",
+    "build": "npm run build:api && npm run build -w @syncharbor/web",
+    "dev": "npm run build:api && node scripts/serve.mjs",
+    "start": "node scripts/serve.mjs --preview",
+    "typecheck": "npm run build:api && tsc -p apps/web && tsc -p tsconfig.tests.json",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "npm run build:api && vitest run tests/unit",
+    "test:integration": "npm run build:api && node scripts/database.mjs integration",
+    "test:browser": "node scripts/database.mjs browser",
+    "secrets": "node scripts/secrets.mjs"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.66.1",
+    "@types/node": "24.19.5",
+    "eslint": "10.17.0",
+    "prettier": "3.10.3",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.76.0",
+    "vitest": "5.1.2"
+  }
+}

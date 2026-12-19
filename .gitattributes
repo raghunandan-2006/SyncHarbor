@@ -1,0 +1,2 @@
+# Keep text checkouts consistent with the existing Prisma migrations and CI.
+* text=auto eol=lf

@@ -1,0 +1,48 @@
+name: syncharbor
+services:
+  dev:
+    image: postgres:17-bookworm
+    container_name: syncharbor-dev-db
+    networks: [dev]
+    volumes:
+      - dev:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:55473:5432"
+    environment:
+      POSTGRES_DB: syncharbor_dev
+      POSTGRES_USER: syncharbor_dev
+      POSTGRES_PASSWORD: ${SYNCHARBOR_DEV_PASSWORD:?Run npm run db:init}
+    healthcheck:
+      test:
+        ["CMD", "pg_isready", "-U", "syncharbor_dev", "-d", "syncharbor_dev"]
+      interval: 3s
+      timeout: 3s
+      retries: 12
+  test:
+    image: postgres:17-bookworm
+    container_name: syncharbor-test-db
+    networks: [test]
+    volumes:
+      - test:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:55474:5432"
+    environment:
+      POSTGRES_DB: syncharbor_test
+      POSTGRES_USER: syncharbor_test
+      POSTGRES_PASSWORD: ${SYNCHARBOR_TEST_PASSWORD:?Run npm run db:init}
+    healthcheck:
+      test:
+        ["CMD", "pg_isready", "-U", "syncharbor_test", "-d", "syncharbor_test"]
+      interval: 3s
+      timeout: 3s
+      retries: 12
+volumes:
+  dev:
+    name: syncharbor-dev-data
+  test:
+    name: syncharbor-test-data
+networks:
+  dev:
+    name: syncharbor-dev-net
+  test:
+    name: syncharbor-test-net

@@ -1,0 +1,241 @@
+.identity {
+  min-height: 100dvh;
+  background: var(--canvas);
+  --speed: 0s;
+}
+.identity-bar {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+  padding: 16px clamp(16px, 5vw, 84px);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.identity-bar .brand {
+  margin: 0 auto 0 0;
+  padding: 0;
+  height: 44px;
+}
+.identity-bar .select,
+.identity-panel .select {
+  margin: 0;
+}
+.identity input {
+  width: 100%;
+  min-width: 0;
+  margin-top: 6px;
+  font-size: 1rem;
+}
+.identity .field {
+  min-width: 0;
+}
+.identity .button:disabled {
+  background: var(--canvas);
+  color: var(--muted);
+}
+.identity .button,
+.identity .more {
+  min-height: 44px;
+}
+.identity h1:focus {
+  outline: none;
+}
+.identity h2 svg,
+.identity .eyebrow {
+  color: var(--action);
+}
+.identity .eyebrow {
+  font-weight: 650;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-size: 0.75rem;
+}
+.entry-main {
+  max-width: 944px;
+  width: calc(100% - 40px);
+  margin: clamp(32px, 9vh, 116px) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+  padding: 0;
+  gap: 0;
+  background: var(--surface);
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.entry-art {
+  background: var(--hero);
+  position: relative;
+  padding: 52px 40px 260px;
+}
+.entry-art h2 {
+  font-size: clamp(2rem, 3.1vw, 2.85rem);
+  line-height: 1.1;
+  letter-spacing: -0.045em;
+  margin: 16px 0;
+}
+.entry-art p {
+  max-width: 36ch;
+  line-height: 1.65;
+}
+.entry-art canvas {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 250px;
+  width: 100%;
+  object-fit: cover;
+  object-position: 64% center;
+  mask-image: linear-gradient(transparent, #000 25%);
+}
+.entry-form,
+.entry-form form,
+.identity-panel,
+.account-grid > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  gap: 18px;
+}
+.entry-form {
+  padding: clamp(24px, 4vw, 56px);
+}
+.entry-form > p {
+  margin-top: -8px;
+}
+.entry-form .primary {
+  width: 100%;
+  margin-top: 6px;
+}
+.identity-error,
+.identity-notice:not(:empty) {
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: var(--soft);
+  color: var(--action);
+}
+.identity-error {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 7%, var(--surface));
+}
+.identity-notice:empty {
+  display: none;
+}
+.password {
+  position: relative;
+}
+.password input {
+  padding-right: 48px;
+}
+.password button {
+  position: absolute;
+  top: 29px;
+  right: 2px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+}
+.password button:hover {
+  color: var(--action);
+  background: var(--soft);
+}
+.password small {
+  margin-top: 8px;
+}
+.account-main {
+  max-width: 1110px;
+  padding-top: 42px;
+  gap: 22px;
+}
+.account-main h1 {
+  margin: 6px 0;
+}
+.account-main > div:first-child > p {
+  width: fit-content;
+  max-width: 100%;
+}
+.account-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+}
+.account-grid > div {
+  align-content: start;
+  gap: 22px;
+}
+.identity-panel {
+  background: var(--surface);
+  border-radius: 12px;
+  padding: clamp(18px, 2.5vw, 30px);
+  border: 1px solid var(--line);
+  gap: 16px;
+}
+.identity-panel p {
+  font-size: 0.9275rem;
+}
+.identity-panel .button {
+  justify-self: start;
+}
+.session-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 0;
+  border-block-start: 1px solid var(--line);
+}
+.active-dot {
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--action);
+  padding: 4px 12px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+@media (max-width: 767px) {
+  .identity-bar {
+    gap: 8px 16px;
+    padding-block: 10px;
+  }
+  .identity-bar .more {
+    order: 3;
+    width: 100%;
+    min-height: 32px;
+    justify-content: start;
+  }
+  .entry-main,
+  .account-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .entry-main {
+    margin: 20px auto;
+    width: calc(100% - 24px);
+  }
+  .entry-form {
+    padding: 24px 18px;
+    gap: 14px;
+  }
+  .entry-art {
+    padding: 0;
+    height: 96px;
+  }
+  .entry-art canvas {
+    height: 100%;
+    mask-image: none;
+  }
+  .entry-art small,
+  .entry-art p,
+  .entry-art h2 {
+    display: none;
+  }
+  .account-main {
+    padding-top: 22px;
+  }
+  .identity-panel .select {
+    max-width: 100%;
+  }
+}

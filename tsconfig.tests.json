@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noEmit": true, "types": ["node"], "jsx": "react-jsx" },
+  "include": ["tests", "playwright.config.ts", "apps/*/*.config.ts"]
+}

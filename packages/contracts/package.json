@@ -1,0 +1,8 @@
+{
+  "name": "@syncharbor/contracts",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "types": "./index.ts"
+  }
+}
