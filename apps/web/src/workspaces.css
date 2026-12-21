@@ -1,0 +1,138 @@
+.real-workspace .workspace-main {
+  max-width: 1280px;
+}
+.workspace-title,
+.workspace-heading,
+.workspace-actions,
+.member-person,
+.member-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.workspace-title {
+  justify-content: space-between;
+}
+.workspace-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 280px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.workspace-picker {
+  align-content: start;
+}
+.workspace-choice {
+  justify-content: flex-start;
+  text-align: left;
+  min-width: 0;
+  width: 100%;
+}
+.workspace-choice .workspace-icon {
+  flex: none;
+}
+.workspace-choice small {
+  color: var(--muted);
+}
+.chosen-space {
+  background: var(--soft);
+  outline: 1px solid var(--action);
+}
+.workspace-detail {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.workspace-heading {
+  padding: 20px;
+  border-radius: 14px;
+  background: var(--hero);
+}
+.workspace-heading h2 {
+  font-size: 1.6rem;
+}
+.workspace-heading p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.workspace-welcome {
+  min-height: 280px;
+  justify-items: start;
+  align-content: center;
+}
+.workspace-welcome > svg {
+  width: 44px;
+  height: 44px;
+  color: var(--action);
+}
+.workspace-form {
+  display: grid;
+  gap: 12px;
+}
+.workspace-form .button {
+  justify-self: start;
+}
+.member-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.member-person {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.member-controls {
+  flex: 1 1 300px;
+  justify-content: flex-end;
+}
+.member-controls form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+  min-width: 0;
+  max-width: 100%;
+}
+.member-controls .select {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.real-workspace select,
+.real-workspace .button {
+  max-width: 100%;
+}
+.workspace-choice > span:last-child {
+  min-width: 0;
+}
+.invite-share {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  background: var(--soft);
+  border-radius: 8px;
+}
+.invitation-card {
+  width: min(100%, 520px);
+  margin: 0 auto;
+}
+.real-workspace .identity-error[hidden] {
+  display: none;
+}
+@media (max-width: 767px) {
+  .workspace-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .member-controls {
+    justify-content: flex-start;
+  }
+  .member-controls form {
+    width: 100%;
+  }
+}

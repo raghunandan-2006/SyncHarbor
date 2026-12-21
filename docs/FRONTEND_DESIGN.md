@@ -1,5 +1,13 @@
 # Product design · the working harbor
 
+## Phase 3 implementation
+
+[Workspaces](../apps/web/src/Workspaces.tsx) use the shared identity visual system, native dialog and select controls, and the theme palette. The first-space prompt leads to creation with an Owner grant. A searchable selector shows real memberships and role labels, with a separate owner-only archived state. Selecting a workspace loads a live workspace shell, member list and permitted invitation list. The UI supports rename, role selection, invitation sharing, revocation, leave, removal, transfer, archive and reopen. Transfer asks for the password within its confirmation dialog.
+
+The workspace and invitation routes verify the session before exposing any private information. Query keys include account ID, session ID, workspace ID and the grant revision for sensitive lists. Switching unmounts the previous workspace detail, aborts queries and discards in-memory invite links. Identity events, offline transitions and denied responses clear or hide inaccessible states. A recipient sees the invited workspace and role before explicit acceptance. Real team management stays separate from the synthetic document and board previews.
+
+See [Phase 3](PHASE_3.md) for screen captures and automated accessibility evidence. Human visual and assistive technology acceptance remain review tasks.
+
 ## Phase 2 implementation
 
 The lazy [identity screens](../apps/web/src/Identity.tsx) separate local accounts from the preview. Hash routes /register, /login and /account share theme tokens and the existing landscape. Persistent labels, autocomplete, password visibility, focused error summaries, retry countdowns and a narrow single-column layout support keyboard use. Profile and account theme are saved on the server. This device can select a local theme. No document storage exists. Sessions show only timestamps and the current-browser marker. No recovery link or email delivery is promised. The initial checking, network failure, denied and expired views withhold account details. See [screenshots and limits](PHASE_2.md).

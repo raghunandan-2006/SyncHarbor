@@ -1,5 +1,7 @@
 # Synchronization contract
 
+Phase 3 establishes the server-side workspace and membership fences used by the later synchronization contract. Removal increments the membership revision and records its last removal revision. Rejoining reactivates the existing row with a new revision. Archive increments active grant revisions and prevents ordinary access until reopening. These live rules cover current HTTP operations. Document generations, room access, offline storage and replay remain future phases.
+
 **A keystroke, a local save and a shared save are three different events.** F07–F16 and F26 depend on preserving that distinction. This is a proposed protocol, not a tested provider.
 
 ## Boundaries and invariants

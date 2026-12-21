@@ -1,5 +1,16 @@
 # Decision record and compatibility review
 
+## Phase 3 addendum · 2026-12-21
+
+| ID | Choice | Evidence and trade-off |
+| --- | --- | --- |
+| D21 | Composite membership primary key, enum and partial owner index, deferred owner constraint triggers. | Prevent duplicate grants and ownerless commits even at the database boundary. The trigger adds commit work. Soft removal preserves attribution and revisions. |
+| D22 | Reuse account fence, then lock a membership-scoped workspace row for reads and writes at Read Committed isolation. | Simple ordering and current authority for invitation, membership, lifecycle and ownership races. The locked-foreign-workspace regression demonstrated why preliminary scope must precede locking. The policy is repeated after the fence. Contention is scoped to one workspace or acting account. Evaluate shared read locks or narrower fences only with measurements. |
+| D23 | Preserve bearer links from the approved invitation contract. | Tokens are random, hashed, single-use and short-lived. A forwarded invitation remains a capability under the design. Named verified invitations and email delivery require later scope approval. Archive revokes pending invitations to prevent unexpected activation when reopening. |
+| D24 | WorkspaceEvent as a scoped insert-only writer, separate from identity telemetry. | Domain changes and durable events share a transaction. Runtime cannot query audit content. Later Phase 8 can authorize a restricted event reader. |
+| D25 | Workspace view and role revisions, account/session/workspace Query keys, abort signals and online revalidation. | Real workspaces use a separate route linked from account and preview navigation. In-memory invitation secrets and data are discarded on view transitions. Polling may briefly display previously authorized metadata until revalidation. |
+| D26 | Reuse existing dependencies and disposable wrapper, with real PostgreSQL constraints and tests. | No additional packages, hosted services or costs. Collections are simple arrays for the current membership workload. Generic command receipts, pagination and RLS require further reviewed work. Commands use explicit user actions, revision checks where needed and no automatic retries. |
+
 ## Phase 2 addendum · 2026-12-19
 
 | ID | Choice | Evidence and trade-off |

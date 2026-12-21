@@ -46,7 +46,7 @@ import {
   type AuthRequest,
 } from "./security.js";
 
-function fields(req: Request, ...names: string[]) {
+export function fields(req: Request, ...names: string[]) {
   const data: unknown = req.body;
   if (
     !req.is("application/json") ||
@@ -61,7 +61,7 @@ function fields(req: Request, ...names: string[]) {
     throw new UnprocessableEntityException();
   return data as Record<string, string>;
 }
-function display(value: string) {
+export function display(value: string) {
   const name = value.normalize("NFC").trim();
   if (
     !name ||

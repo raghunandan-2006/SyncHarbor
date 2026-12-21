@@ -1,6 +1,6 @@
 # SyncHarbor · Phase 1 verification report
 
-**19 December 2026 · D:\SyncHarbor · local review gate**  
+**19 December 2026 · D:\SyncHarbor · local review gate**\
 The user approved Phase 0 and requested Phase 1. Implementation and local checks are complete for review. Phase 2 needs explicit approval. No Git metadata existed, so the file inventory compares the inspected workspace with the original 17 Markdown files.
 
 ## 1. Delivered slice

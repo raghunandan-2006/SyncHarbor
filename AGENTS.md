@@ -4,7 +4,7 @@ Scope: this workspace only. Read [handoff](docs/HANDOFF.md), [progress](docs/PRO
 
 ## Boundaries
 
-- Phase 2 implementation was explicitly authorized. Stop at the Phase 2 review gate. Phase 1 human visual acceptance remains pending. Review and corrections only until explicit Phase 3 approval. No commits, pushes, provisioning or publishing. Follow README.md for local Node 24 and inspect only the SyncHarbor Compose project before starting services. Preserve .env, .env.runtime, .env.migrate and both volumes. Run database tests via the npm wrappers with disposable test databases.
+- Phase 3 implementation was explicitly authorized. Stop at the Phase 3 review gate. Human visual acceptance of previous phases remains pending. Review and corrections only until explicit Phase 4 approval. No commits, pushes, provisioning or publishing. Follow README.md for local Node 24 and inspect only the SyncHarbor Compose project before starting services. Preserve .env, .env.runtime, .env.migrate and both volumes. Run database tests via the npm wrappers with disposable test databases.
 - Keep StockFlow completely separate. Never inspect it for configuration, borrow credentials, target its database, bind its occupied ports, stop services or prune shared resources. Use SyncHarbor-only names, paths, networks, volumes, ports, CI and future secrets. Stop on an ambiguous destructive target.
 - Obtain approval before consequential installations, cloud provisioning or publishing. A plan is not permission to spend, publish, migrate shared data or manage external accounts. Use synthetic fixtures, not real customer data.
 - Do not put secrets, tokens, private content, raw updates or personal data into source, logs, prompts, screenshots or fixtures. Use placeholders in examples.

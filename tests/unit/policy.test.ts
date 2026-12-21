@@ -1,5 +1,5 @@
 import { test, expect } from "vitest";
-import { allows } from "../../apps/api/dist/policy.js";
+import { allows, managesRole } from "../../apps/api/dist/policy.js";
 test("workspace policy denies absent, foreign, removed and archived grants even for owners", () => {
   const grant = {
     accountId: "self",
@@ -33,4 +33,15 @@ test("role ceilings are cumulative for active grants only", () => {
           role,
         }),
       ).toBe(i >= j);
+});
+test("management target matrix denies ownership and administrator escalation", () => {
+  const roles = ["owner", "administrator", "editor", "viewer"] as const;
+  for (const actor of roles)
+    for (const target of roles)
+      expect(managesRole(actor, target)).toBe(
+        target !== "owner" &&
+          (actor === "owner" ||
+            (actor === "administrator" &&
+              (target === "editor" || target === "viewer"))),
+      );
 });

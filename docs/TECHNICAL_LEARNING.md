@@ -1,5 +1,25 @@
 # Technical learning and portfolio evidence
 
+## Phase 3 · follow a workspace grant
+
+Trace [workspaces.ts](../apps/api/src/workspaces.ts), [policy.ts](../apps/api/src/policy.ts), the [schema](../apps/api/prisma/schema.prisma), [migration](../apps/api/prisma/migrations/202612210003_workspaces/migration.sql), [workspace UI](../apps/web/src/Workspaces.tsx) and [integration tests](../tests/integration/workspaces.test.ts). The following questions support a local synthetic demonstration.
+
+| Concept | Implementation and trade-off | Interview question |
+| --- | --- | --- |
+| Multi-tenancy | Each workspace is a tenant, and one account can belong to several tenants with different roles. The database shares tables; every resource query carries its scope. | How can one user be an owner in one workspace and a viewer in another? |
+| Tenant isolation and BOLA/IDOR | Workspace and target IDs locate records only. The server scopes membership and target lookups before returning data. RLS is deferred, so app authorization is essential. | Why doesn't an unguessable ID provide authorization? |
+| RBAC and reusable authorization | The policy defines the four role ceilings and the current/target role matrix. Live grants and lifecycle rules complete the decision. | Why does an Administrator's ability to invite an Editor differ from appointing an Administrator? |
+| Composite keys and relational integrity | Membership's (workspaceId, accountId) primary key prevents duplicates. Invitation issuer and redeemer composite FKs require the same tenant. Restricted deletion preserves references. | What happens if an invitation references a member of a different tenant? |
+| Transactions and isolation | Creation includes workspace, first owner and events. A failed event rolls back the domain change. Read Committed allows a new statement after waiting to see a fresh committed row. | What state could remain if the membership insert failed outside the creation transaction? |
+| Row-level locking and races | Session/account lock comes first, then the workspace row lock. Competing membership or invite commands serialize and recheck conditions. Lock waits cost latency. | Why should permission checks happen after acquiring the same lock used by revocation? |
+| Ownership invariants | A partial unique index enforces at most one owner; a deferred trigger enforces at least one at commit. Transfer demotes the former and promotes the successor under a single transaction. | Why does a normal unique index on role reject legitimate multiple administrators? |
+| Secure tokens and expiration | Generate 32 random bytes, encode as a URL-safe string, persist only SHA-256 digest. The 24-hour bound limits exposure; consumed/revoked conditions prevent replay. | Why is a high-entropy token safe with a fast digest while passwords require Argon2id? |
+| Replay and privilege escalation | Acceptance checks live issuer authority and eligibility before consuming the exact invitation. A duplicate active membership returns a conflict. Transfer requires current password. | How might an expired Administrator-issued invitation otherwise grant excessive access? |
+| Cache isolation and stale requests | Account, session, workspace and grant revision partition query keys. View replacement aborts prior requests and identity changes clear cached private metadata. | What happens if the previous workspace's HTTP response arrives after switching? |
+| Membership revocation | Removal records a revision fence. A live request after the removal commit cannot use the previous grant. Rejoin preserves history with a new revision. | Why can't deleting a cookie be the only membership revocation control? |
+| Security event consistency | Insert business events with the action under the same transaction; insert-only runtime privilege protects historical rows. | What evidence would be lost if the audit insert ran only after commit? |
+| Concurrency tests | Race real HTTP calls against PostgreSQL instead of simulating database locks. Hold the workspace lock to create a contention window, verify committed state and denied future reads. | How would you prove a replay race has one winner even when both requests pass initial validation? |
+
 ## Phase 2 · follow a sign-in from form to database
 
 Start at [Identity.tsx](../apps/web/src/Identity.tsx). Follow an explicit login through [identity.ts](../apps/api/src/identity.ts), [security.ts](../apps/api/src/security.ts), [password.ts](../apps/api/src/password.ts) and the [Prisma schema](../apps/api/prisma/schema.prisma). Then read [the tests](../tests/integration/identity.test.ts). Use only disposable synthetic accounts. Never record the network cookie or body.

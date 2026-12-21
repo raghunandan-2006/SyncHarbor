@@ -1,4 +1,4 @@
-type Role = "owner" | "administrator" | "editor" | "viewer";
+import type { WorkspaceRole as Role } from "@syncharbor/contracts";
 type Grant = {
   accountId: string;
   workspaceId: string;
@@ -13,7 +13,7 @@ const allowed: Record<Action, Role[]> = {
   manage: ["owner", "administrator"],
   own: ["owner"],
 };
-// A future server-side scoped reader must supply the grant. No membership reader exists in P2.
+// The scoped reader supplies a live grant under the workspace fence.
 export function allows(
   accountId: string,
   workspaceId: string,
@@ -28,5 +28,14 @@ export function allows(
     grant.workspaceId === workspaceId &&
     Object.hasOwn(allowed, action) &&
     allowed[action].includes(grant.role)
+  );
+}
+
+export function managesRole(actor: Role, target: Role) {
+  return (
+    target !== "owner" &&
+    (actor === "owner" ||
+      (actor === "administrator" &&
+        (target === "editor" || target === "viewer")))
   );
 }

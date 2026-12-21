@@ -1,5 +1,11 @@
 # Progress ledger
 
+## 2026-12-21 · Phase 3 implementation and review
+
+The user authorized F03, F04 and F05 on the clean baseline `d439f7d`. Live origin/main matched that revision. The original GitHub Actions result could not be inspected through available tools. The existing SyncHarbor Compose resources were started after verifying their assigned ports. Real workspace management, tenant-scoped roles, secure bearer invitations, membership lifecycle, ownership transfer, archive/reopen and transactional workspace events are implemented.
+
+[Phase 3 evidence](PHASE_3.md) records actual gate checks and local performance samples, including the fresh and seeded migration verification. All 6 unit, 36 integration and 17 distinct browser scenarios passed (51 complete-suite browser executions, plus nine affected-scenario reruns). The 43 previous distinct cases remain. The corrected workspace fence denies foreign resources even during contention. The original auth and preview routes remain available. The browser test wrapper now isolates each engine's disposable database and API lifetime to respect the unchanged registration throttle. The versioned setup deployed all three migrations on the existing development and test databases. The Phase 3 gate remains open pending visual, assistive-technology and hosted CI review. See [handoff](HANDOFF.md). No commit, push, dependency purchase or infrastructure expenditure occurred.
+
 ## 2026-12-20 · Local Git readiness
 
 The user authorized local initialization and review only. Git now recognizes the workspace on `main` under the normal Windows account. The original sandbox-owned empty initialization was moved to the ignored `.local/empty-git-init-20261220` directory. No global Git settings changed. The index is empty with no commits or remotes.

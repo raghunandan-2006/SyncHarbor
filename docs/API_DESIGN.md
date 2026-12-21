@@ -1,5 +1,32 @@
 # API and event design
 
+## Implemented workspace contract · P3
+
+All routes are relative to `/api/v1`. W abbreviates `/workspaces/{workspaceId}`. A valid live session is required throughout. Every unsafe method, including invitation preview, requires same-origin CSRF proof. The UI also supplies X-Session-Id. UUIDs identify resources. Server-side membership and target policies grant access. Requests accept the named string fields only, with no query parameters. An empty action sends no body. A revision is the decimal string corresponding to a returned integer revision.
+
+| Method and route | Input | Authorization | Success and transaction |
+| --- | --- | --- | --- |
+| GET /workspaces | Empty | Authenticated | 200 WorkspaceView array, scoped to active memberships plus own archived shells. One scoped list read under the session fence. |
+| POST /workspaces | {name} | Authenticated | 201 WorkspaceView. Workspace, Owner membership and two events commit together. |
+| GET W | Empty | Active member, or archived Owner | 200 WorkspaceView after live membership check under workspace lock. |
+| PATCH W | {name, revision} | Owner or Administrator | 200 WorkspaceView, workspace revision increment and rename event. |
+| POST W/archive | Empty | Owner, active space | 204, archive and increment active grant revisions, revoke pending invitations, write events atomically. |
+| POST W/reopen | Empty | Owner, archived space | 204, reopen and increment workspace revision with event. |
+| GET W/members | Empty | Active member | 200 MemberView array scoped to W. |
+| PATCH W/members/{accountId} | {role, revision} | Owner or Administrator within target-role matrix | 204, increment target grant revision and record event, revoke invitations beyond new authority. |
+| DELETE W/members/{accountId} | {revision} | Owner or Administrator within target-role matrix | 204, soft removal and revision fence, revoke issued invitations, record events. |
+| POST W/leave | Empty | Active non-Owner member | 204, same soft removal of current grant. |
+| POST W/transfer | {accountId, revision, currentPassword} | Owner with correct password, active successor | 204, atomic swap to Administrator and Owner, increment both revisions and record event. |
+| GET W/invitations | Empty | Owner or Administrator | 200 InvitationView array, only live pending invitations within caller's role ceiling. |
+| POST W/invitations | {role} | Owner or Administrator within target-role matrix | 201 InvitationView plus one-time token. Digest, 24-hour expiry and event commit together. |
+| DELETE W/invitations/{id} | Empty | Owner or Administrator within target-role matrix | 204, revoke pending invitation with event. |
+| POST /invitations/preview | {token} | Authenticated eligible nonmember with valid bearer link | 200 InvitationPreview. Checks current issuer and workspace, leaves invitation pending. |
+| POST /invitations/accept | {token} | Authenticated eligible nonmember with valid bearer link | 200 WorkspaceView, consume invitation, create or reactivate membership and commit both events. |
+
+[Shared response types](../packages/contracts/index.ts) define WorkspaceView (id, name, integer revision, role, nullable archivedAt, integer grantRevision), MemberView (accountId, displayName, role, revision), InvitationView (id, role, expiresAt), and InvitationPreview (name, role). Token appears only in the successful creation response. UTC timestamps use ISO strings. Allowed workspace names follow the existing name validation, 1–64 NFC code points. An invited or changed role is administrator, editor or viewer within the caller's ceiling. Transfer is the only way to confer ownership after creation.
+
+Common errors are 401 (session invalid), 403 (authenticated action or CSRF denied), 404 (missing, cross-tenant, removed or unavailable invitation), 409 (stale revision, duplicate active membership or conflicting lifecycle), 422 (invalid fields), 429 (creation, redemption or reauthentication throttled), 500/503 (safe failure). Every response uses no-store and correlation ID. The workspace lock serializes reads and writes with membership changes. The Phase 3 API returns arrays for the local synthetic workload and the UI never automatically retries mutations. General pagination and command receipts in the proposed conventions below remain future hardening. Reconcile a lost create response with the personal list. Revoke and reissue a lost invitation instead of trying to retrieve its raw capability.
+
 ## Implemented identity contract · P2
 
 All routes below are relative to `/api/v1`. Use same-origin requests with cookies, no query parameters, no-store responses and a server-generated X-Request-Id. Bodies are JSON objects with exactly the listed properties. Empty actions have no body. Every unsafe method requires the configured Origin and X-CSRF-Token. Registration and login use the challenge token. Authenticated commands use the token from GET /me. The UI sends X-Session-Id on account-dependent requests as an additional stale-tab check. This public row ID never authenticates a caller.

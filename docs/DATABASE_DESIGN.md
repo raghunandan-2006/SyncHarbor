@@ -1,6 +1,16 @@
 # PostgreSQL design
 
-## Implemented schema · P2
+## Implemented schema · P3
+
+The third migration adds Workspace, Membership, Invitation and WorkspaceEvent. Workspace carries its name, revision and archived timestamp. Membership uses a composite primary key (workspaceId, accountId), a database role enum, removal timestamp, grant revision and last removal revision. The account/removedAt index supports personal lists. A partial unique index permits at most one active owner. Deferred constraint triggers require an owner at commit and prevent membership identity changes. Workspace creation and ownership swaps satisfy both constraints inside one transaction. Foreign keys restrict destructive deletes and ID changes.
+
+Invitation stores a unique SHA-256 token digest, issuer, scoped membership foreign keys, role excluding owner, issuance, expiration, revocation, consumption and redeemer. The redeemer membership foreign key is deferred to permit consumption followed by membership insertion. Checks constrain lifecycle timestamps, mutually exclusive consumption and revocation, and the 24-hour lifetime. Workspace and expiry and workspace and issuer indexes support pending management. Rejoining updates the existing composite membership row.
+
+WorkspaceEvent stores workspace, actor, event kind, optional target UUID, request UUID and timestamp with a workspace/time/ID index. The runtime role has insert-only event privileges and no delete or schema modification grants. Events commit in the same transaction as successful actions. Identity denials remain redacted request diagnostics. The application enforces tenant reads and commands with scoped queries and current grants. PostgreSQL RLS is deferred. Composite keys and constraints protect relational integrity.
+
+Scoped operations use the existing account lock and then a PostgreSQL workspace row lock scoped by preliminary membership. Reads take the same fence and query current grants after locking. The transaction uses PostgreSQL's default Read Committed isolation. After waiting for a competing command, the next statement sees its committed state. Different workspaces can progress independently except for commands from the same account. Long-running work, network I/O and password hashing stay outside the workspace lock. See [Phase 3 evidence](PHASE_3.md).
+
+## Identity schema · P2 historical checkpoint
 
 [Schema](../apps/api/prisma/schema.prisma) and [migrations](../apps/api/prisma/migrations) define only identity. The first transaction creates Account with a generated UUID and unique canonical email. Profile and Credential each use the same account UUID as primary and foreign key, enforcing at most one row each. Registration inserts both plus an event before commit. Only the application transaction ensures at least one dependent row. Profile and credential revisions start at one. Canonical case, valid theme, hash family, bounded names and positive revisions have database checks. Validation at the edge is stricter.
 

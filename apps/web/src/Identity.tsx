@@ -18,19 +18,13 @@ import {
   LogOut,
   ArrowLeft,
 } from "lucide-react";
-import type {
-  AccountView,
-  SessionView,
-  LoginInput,
-  PasswordInput,
-  ProfileInput,
-  RegisterInput,
-} from "@syncharbor/contracts";
+import type { AccountView, SessionView } from "@syncharbor/contracts";
 import { Button, Link, Input, Select } from "./ui";
 import { Landscape } from "./Landscape";
 import "./identity.css";
+import { pendingInvitation, clearInvitation } from "./invitation";
 
-class Failure extends Error {
+export class Failure extends Error {
   constructor(
     public status: number,
     public wait: number,
@@ -38,11 +32,11 @@ class Failure extends Error {
     super();
   }
 }
-async function api<T = void>(
+export async function api<T = void>(
   path: string,
   method = "GET",
   options: {
-    body?: LoginInput | RegisterInput | ProfileInput | PasswordInput;
+    body?: object;
     csrf?: string;
     account?: AccountView;
     signal?: AbortSignal;
@@ -461,6 +455,7 @@ export default function Identity({
         return;
       }
       clear();
+      clearInvitation();
       channel.current?.postMessage("changed");
       setPhase("anonymous");
       location.hash = "/login";
@@ -525,6 +520,13 @@ export default function Identity({
               Account settings
             </h1>
             <p>{account.email}</p>
+            <Link
+              className="button primary"
+              href={pendingInvitation() ? "#/invite" : "#/workspaces"}
+            >
+              {pendingInvitation() ? "Continue to invitation" : "My workspaces"}{" "}
+              <ArrowRight />
+            </Link>
           </div>
           {feedback}
           <div className="account-grid">

@@ -3,6 +3,7 @@ import {
   Suspense,
   useState,
   useEffect,
+  useLayoutEffect,
   useRef,
   type ReactNode,
 } from "react";
@@ -49,7 +50,9 @@ import {
   Notifications,
 } from "./pages";
 import "./style.css";
+import { readPath } from "./invitation";
 const Identity = lazy(() => import("./Identity"));
+const Workspaces = lazy(() => import("./Workspaces"));
 const Landing = lazy(() => import("./Landing"));
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, retryDelay: 500 } },
@@ -62,7 +65,6 @@ const routes = [
   { path: "notifications", label: "Notifications", icon: Bell },
   { path: "settings", label: "Settings", icon: Settings },
 ];
-const readPath = () => location.hash.slice(2) || "home";
 type Overlay = "drawer" | "search" | "reset" | null;
 function SearchPreview() {
   const [text, setText] = useState("");
@@ -107,6 +109,7 @@ function Shell() {
   );
   const [notice, setNotice] = useState("");
   const main = useRef<HTMLElement>(null);
+  const focusedPath = useRef(path);
   const doc = documents.find((d) => path === "documents/" + d.id);
   const route = routes.find((r) => r.path === (doc ? "documents" : path));
   const label = doc?.title ?? route?.label ?? "Page unavailable";
@@ -126,25 +129,36 @@ function Shell() {
     return () => clearTimeout(timer);
   }, [notice]);
   useEffect(() => {
-    document.title = ["register", "login", "account"].includes(path)
-      ? "Account · SyncHarbor"
-      : (path === "about" ? "About" : label) + " · SyncHarbor preview";
+    document.title = ["workspaces", "invite"].includes(path)
+      ? "Workspaces · SyncHarbor"
+      : ["register", "login", "account"].includes(path)
+        ? "Account · SyncHarbor"
+        : (path === "about" ? "About" : label) + " · SyncHarbor preview";
   }, [path, label]);
+  useLayoutEffect(() => {
+    if (focusedPath.current === path) return;
+    focusedPath.current = path;
+    main.current?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }, [path]);
   useEffect(() => {
     function navigate() {
       setOverlay(null);
       setPath(readPath());
-      requestAnimationFrame(() => {
-        main.current?.focus({ preventScroll: true });
-        window.scrollTo(0, 0);
-      });
     }
     function shortcut(e: KeyboardEvent) {
       if (
         !e.isComposing &&
         (e.ctrlKey || e.metaKey) &&
         e.key.toLowerCase() === "k" &&
-        !["about", "register", "login", "account"].includes(readPath())
+        ![
+          "about",
+          "register",
+          "login",
+          "account",
+          "workspaces",
+          "invite",
+        ].includes(readPath())
       ) {
         e.preventDefault();
         setOverlay("search");
@@ -176,6 +190,17 @@ function Shell() {
       <option value="dark">Dark</option>
     </Select>
   );
+  if (path === "workspaces" || path === "invite")
+    return (
+      <Suspense fallback={<main role="main">Checking workspace access…</main>}>
+        <Workspaces
+          path={path}
+          appearance={appearance}
+          changeTheme={changeTheme}
+        />
+        <Toast message={notice} />
+      </Suspense>
+    );
   if (["register", "login", "account"].includes(path))
     return (
       <Suspense fallback={<main role="main">Checking session…</main>}>
@@ -216,8 +241,10 @@ function Shell() {
         }
       >
         <strong>Harbor Lab</strong>
-        <p>Only one preview workspace is available. Switching is planned.</p>
-        <Button disabled>Create workspace</Button>
+        <p>Explore this sample or open your own team workspaces.</p>
+        <Link className="button" href="#/workspaces">
+          My workspaces
+        </Link>
       </Dropdown>
       <button className="search" onClick={() => setOverlay("search")}>
         <Search />

@@ -68,7 +68,7 @@ function deploy(url, config = "apps/api/prisma.config.ts") {
     );
 }
 
-async function run(mode) {
+async function run(mode, fresh = false, browserArgs = process.argv.slice(3)) {
   const key = "SYNCHARBOR_" + mode.toUpperCase() + "_";
   const user = "syncharbor_" + mode;
   const port = mode === "test" ? 55474 : 55473;
@@ -145,10 +145,14 @@ async function run(mode) {
     const url = new URL("postgresql://127.0.0.1:" + port + "/" + database);
     url.username = "syncharbor_migrate";
     url.password = migrate;
-    if (disposable) {
+    if (disposable && !fresh) {
       const dir = ".local/" + database;
       mkdirSync(dir + "/migrations", { recursive: true });
-      for (const name of ["migration_lock.toml", "202612190001_identity"])
+      for (const name of [
+        "migration_lock.toml",
+        "202612190001_identity",
+        "202612190002_sessions",
+      ])
         cpSync(
           "apps/api/prisma/migrations/" + name,
           dir + "/migrations/" + name,
@@ -163,25 +167,36 @@ async function run(mode) {
       await owner.query(
         "INSERT INTO \"Account\"(email) VALUES ('upgrade@example.invalid')",
       );
+      await owner.query(
+        'INSERT INTO "Profile"("accountId","displayName") SELECT id,\'Upgrade fixture\' FROM "Account" WHERE email=\'upgrade@example.invalid\'',
+      );
     }
     deploy(url);
     if (disposable) {
       deploy(url);
-      if ((await owner.query('SELECT id FROM "Account"')).rowCount !== 1)
+      if (
+        (await owner.query('SELECT id FROM "Account"')).rowCount !==
+        (fresh ? 0 : 1)
+      )
+        throw Error();
+      if (
+        !fresh &&
+        (
+          await owner.query(
+            'SELECT "accountId" FROM "Profile" WHERE "displayName"=\'Upgrade fixture\'',
+          )
+        ).rowCount !== 1
+      )
         throw Error();
     }
     const result = await owner.query(
       'SELECT count(*)::int AS total FROM "_prisma_migrations" WHERE finished_at IS NOT NULL',
     );
-    if (result.rows[0].total !== 2) throw Error();
+    if (result.rows[0].total !== 3) throw Error();
     if (disposable && ["integration", "browser"].includes(process.argv[2])) {
       const browser = process.argv[2] === "browser";
       const args = browser
-        ? [
-            "node_modules/@playwright/test/cli.js",
-            "test",
-            ...process.argv.slice(3),
-          ]
+        ? ["node_modules/@playwright/test/cli.js", "test", ...browserArgs]
         : ["node_modules/vitest/vitest.mjs", "run", "tests/integration"];
       const result = spawnSync(process.execPath, args, {
         env: { ...process.env, SYNCHARBOR_CHECK_DB: database },
@@ -190,7 +205,11 @@ async function run(mode) {
       if (result.status !== 0) process.exitCode = 1;
     }
     console.log(
-      disposable ? "Seeded test upgrade and repeat" : mode,
+      disposable
+        ? fresh
+          ? "Fresh test deployment and repeat"
+          : "Seeded test upgrade and repeat"
+        : mode,
       result.rows[0].total,
       "migrations",
     );
@@ -203,7 +222,19 @@ async function run(mode) {
 try {
   if (!setup && !["verify", "integration", "browser"].includes(process.argv[2]))
     throw Error();
-  await run("test");
+  const browserArgs = process.argv.slice(3);
+  if (
+    process.argv[2] === "browser" &&
+    !browserArgs.some(
+      (arg) => arg === "--project" || arg.startsWith("--project="),
+    )
+  ) {
+    // A fresh API and disposable database per engine preserves the real
+    // per-source registration budget across the expanding multi-user suite.
+    for (const engine of ["chromium", "firefox", "webkit"])
+      await run("test", false, [...browserArgs, "--project", engine]);
+  } else await run("test");
+  if (process.argv[2] === "verify") await run("test", true);
   if (setup) await run("dev");
 } catch (e) {
   console.error(

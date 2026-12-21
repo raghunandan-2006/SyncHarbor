@@ -10,14 +10,18 @@ datasource db {
 }
 
 model Account {
-  id         String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  email      String          @unique @db.VarChar(254)
-  enabled    Boolean         @default(true)
-  createdAt  DateTime        @default(now()) @db.Timestamptz(3)
-  profile    Profile?
-  credential Credential?
-  sessions   Session[]
-  events     SecurityEvent[]
+  id                  String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email               String           @unique @db.VarChar(254)
+  enabled             Boolean          @default(true)
+  createdAt           DateTime         @default(now()) @db.Timestamptz(3)
+  profile             Profile?
+  credential          Credential?
+  sessions            Session[]
+  events              SecurityEvent[]
+  memberships         Membership[]
+  invitations         Invitation[]     @relation("Issuer")
+  redeemedInvitations Invitation[]     @relation("Redeemer")
+  workspaceEvents     WorkspaceEvent[]
 }
 
 model Profile {
@@ -59,4 +63,70 @@ model SecurityEvent {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([createdAt])
+}
+
+enum WorkspaceRole {
+  owner
+  administrator
+  editor
+  viewer
+}
+
+model Workspace {
+  id          String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String           @db.VarChar(64)
+  revision    Int              @default(1)
+  createdAt   DateTime         @default(now()) @db.Timestamptz(3)
+  archivedAt  DateTime?        @db.Timestamptz(3)
+  memberships Membership[]
+  invitations Invitation[]
+  events      WorkspaceEvent[]
+}
+
+model Membership {
+  workspaceId         String        @db.Uuid
+  workspace           Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  accountId           String        @db.Uuid
+  account             Account       @relation(fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  role                WorkspaceRole
+  revision            Int           @default(1)
+  lastRemovalRevision Int           @default(0)
+  joinedAt            DateTime      @default(now()) @db.Timestamptz(3)
+  removedAt           DateTime?     @db.Timestamptz(3)
+
+  @@id([workspaceId, accountId])
+  @@index([accountId, removedAt])
+}
+
+model Invitation {
+  id          String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId String        @db.Uuid
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  issuerId    String        @db.Uuid
+  issuer      Account       @relation("Issuer", fields: [issuerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  role        WorkspaceRole
+  tokenDigest String        @unique @db.Char(64)
+  createdAt   DateTime      @default(now()) @db.Timestamptz(3)
+  expiresAt   DateTime      @db.Timestamptz(3)
+  revokedAt   DateTime?     @db.Timestamptz(3)
+  consumedAt  DateTime?     @db.Timestamptz(3)
+  redeemerId  String?       @db.Uuid
+  redeemer    Account?      @relation("Redeemer", fields: [redeemerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([workspaceId, expiresAt])
+  @@index([workspaceId, issuerId])
+}
+
+model WorkspaceEvent {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId String    @db.Uuid
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actorId     String    @db.Uuid
+  actor       Account   @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  kind        String    @db.VarChar(32)
+  targetId    String?   @db.Uuid
+  requestId   String    @db.Uuid
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([workspaceId, createdAt, id])
 }

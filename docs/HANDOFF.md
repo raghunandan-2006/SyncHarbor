@@ -1,6 +1,16 @@
-# SyncHarbor handoff · Phase 2 review gate
+# SyncHarbor handoff · Phase 3 review gate
 
-**Workspace** `D:\SyncHarbor` exclusively. The user explicitly approved P2 implementation. P1 visual acceptance and P2 review remain open. Only review, verification and corrections are authorized. No P3 work, external accounts, publication, commits or pushes.
+**Workspace** `D:\SyncHarbor` exclusively. The user explicitly authorized Phase 3 (F03, F04 and F05). Stop at the Phase 3 review gate. Earlier human visual acceptance remains open. No Phase 4 implementation, commits, pushes, external accounts, provisioning or publication without explicit approval.
+
+Read [Phase 3 evidence](PHASE_3.md), [progress](PROGRESS.md), [working rules](../AGENTS.md), [local commands](../README.md), [decisions](DECISIONS.md) and [roadmap](DEVELOPMENT_ROADMAP.md). The starting commit was `d439f7d16d90045afb14189a15d3411205c88e1c` on main. An authenticated read-only remote ref check matched origin/main. Hosted Actions status was inaccessible through available tooling.
+
+The real workspace dashboard at `/#/workspaces` now provides the active and owner-only archived workspace selector, workspace creation and settings, membership and invitations, role changes and reauthenticated ownership transfer. The preview remains available through `/#/home` and other sample routes. Keep the local environment files and existing volumes paired. Use Node 24.24.0 and the npm wrappers from README. The third [migration](../apps/api/prisma/migrations/202612210003_workspaces/migration.sql) adds four workspace models and is deployed to both existing SyncHarbor databases. Browser checks use a fresh disposable database per engine. All 6 unit, 36 integration and 17 distinct browser scenarios passed, with 51 full-suite browser executions and nine affected-scenario reruns. The Phase 3 report records actual outcomes, outstanding evidence and the review status.
+
+Open `.review/phase-3/index.html` for the local workspace screenshots. Use the README's two-profile synthetic demonstration. Invitation links are 24-hour bearer capabilities. Transfer them privately and do not put their secrets into persistent records. The next authorized action is review and correction of Phase 3. Future folder/document work must reuse the live session and workspace grant policy and lifecycle fence.
+
+## Phase 2 checkpoint · historical
+
+**Workspace** `D:\SyncHarbor` exclusively. At this historical checkpoint, the user had approved P2 implementation and review. P1 visual acceptance and P2 review remained open.
 
 Read [Phase 2 evidence and inventory](PHASE_2.md), [progress](PROGRESS.md), [working rules](../AGENTS.md), [local commands](../README.md), [decisions](DECISIONS.md) and the [roadmap](DEVELOPMENT_ROADMAP.md). A local P2 baseline file inventory is in .local/p2-baseline.txt. Keep the original lockfile. Use the documented workspace Node 24.24.0, npm 11.21.3 and local browser cache. Inspect hidden files and current changes before writing.
 
@@ -41,4 +51,4 @@ Read [working rules](../AGENTS.md), [project overview](../README.md), [requireme
 - **P6–P7:** offline upgrades, storage limits, multi-tab cleanup, old-grant rejection and restoration during disconnected editing.
 - **P8–P10:** stale projections, bounded audit retention, accessible board interaction, real free-tier limits, restore evidence and whether attachments must remain deferred.
 
-The Phase 2 checkpoint above supersedes the setup assumptions in this archive.
+The Phase 3 checkpoint above supersedes the setup assumptions in this archive.

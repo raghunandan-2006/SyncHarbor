@@ -21,6 +21,7 @@ import type { Health, ApiError } from "@syncharbor/contracts";
 import { Database } from "./database.js";
 
 import { IdentityController } from "./identity.js";
+import { WorkspaceController } from "./workspaces.js";
 import { SessionGuard, Throttle, origin } from "./security.js";
 class ProbeQuery {
   @IsOptional() @Equals("json") format?: string;
@@ -86,15 +87,22 @@ class SafeErrors implements ExceptionFilter {
         }),
       );
     const [code, message] = failures[status] ?? ["INTERNAL", "Request failed."];
+    const path = host.switchToHttp().getRequest<Request>().path;
+    const workspaceConflict =
+      status === 409 &&
+      (path.startsWith("/api/v1/workspaces") ||
+        path.startsWith("/api/v1/invitations"));
     response.status(status).json({
       code,
-      message,
+      message: workspaceConflict
+        ? "Action unavailable. Refresh workspace access."
+        : message,
       requestId: String(response.getHeader("X-Request-Id")),
     } satisfies ApiError);
   }
 }
 @Module({
-  controllers: [HealthController, IdentityController],
+  controllers: [HealthController, IdentityController, WorkspaceController],
   providers: [Database, SessionGuard, Throttle],
 })
 export class AppModule {}

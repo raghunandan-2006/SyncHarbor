@@ -1,5 +1,15 @@
 # Security design and residual risk
 
+## Phase 3 workspace controls
+
+All workspace requests derive account identity from the existing session guard. Scoped database queries and a transaction fence authorize access on current grants. The same target-role policy governs invitation creation, revocation, role changes and removal. Owner transfer requires the current password and repeats the credential revision check inside the transaction. PostgreSQL unique, foreign-key and deferred owner constraints reject inconsistent state. RLS is deferred, so a compromised runtime database credential can read the tables it has SELECT privileges on. The runtime cannot read or modify WorkspaceEvent rows beyond permitted inserts.
+
+The approved invitations are bearer capabilities. A 256-bit random token is returned once, and only its SHA-256 digest is persisted. The issuer's current authority, active workspace, expiry, revocation, existing membership and single-use condition are validated under the workspace lock. Removal invalidates issued links. Role changes invalidate links beyond the issuer's continuing authority. Archive revokes pending links. Expiration is 24 hours and tokens never appear in application logs or event records. A revoked invitation or invalid token returns a generic unavailable response. Named, verified recipient binding is a distinct deferred capability under the original authorization design.
+
+Local sharing uses a fragment link copied directly between trusted synthetic browser profiles. A client removes the fragment as soon as it enters the invite route and keeps the capability in memory while signing in and confirming acceptance. Use explicit confirmation, avoid referrers, screenshots, chat exports and persistent browser storage, and discard the capability when used or abandoned. A forwarded link can be accepted by another eligible authenticated account. The frontend does not send an email.
+
+Session, invitation and create throttles are process-local and bounded. Authorization denials produce only status, method and request correlation metadata. Membership transitions and successful invitation actions write workspace events in the business transaction. The server enforces revocation on subsequent access using the current grant. Browser cache invalidation, 10-second online polling and focus refresh eventually retire stale affordances. Data already disclosed to an authorized browser cannot be recalled.
+
 ## Phase 2 threat model and limits
 
 The implemented boundary is one trusted local machine with synthetic accounts, loopback HTTP, one Nest process and two isolated PostgreSQL clusters. Keep other local servers and browser extensions trusted. Cookies are host-scoped across ports. Test and development use distinct names. These controls do not defend against a malicious machine owner, same-origin script execution, an active stolen cookie before revocation or a compromised database administrator. A deployment needs verified TLS, proxy configuration and new secret handling.

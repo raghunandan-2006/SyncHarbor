@@ -1,10 +1,16 @@
 # Authorization · deny by default
 
-## Phase 2 enforcement
+## Phase 3 enforcement
+
+[WorkspaceController](../apps/api/src/workspaces.ts) scopes the PostgreSQL workspace row lock by preliminary membership using both workspace and verified account IDs, then reads the current grant under the acquired lock. The regression suite verifies that a locked foreign workspace remains unavailable with 404. All ordinary workspace reads and writes call the shared policy and target checks. The archived shell accessible to a caller belongs to their own Owner grant. Mutations take the account/session fence before the workspace fence, recheck permissions, compare target revisions and write required events in the same transaction. Workspace lists use one query filtered by the caller's active memberships. A missing or inaccessible tenant returns 404. A known action denied by policy returns 403.
+
+Invitations retain the approved bearer model. Explicit authenticated preview and redemption verify the digest, expiration, lifecycle and issuer's current authority. Redemption rejects existing active members. Ownership transfer rechecks the credential revision after password confirmation and swaps the active owner atomically. Membership removal is a soft transition, and a later rejoin increments its revision.
+
+## Phase 2 identity enforcement
 
 [SessionGuard](../apps/api/src/security.ts) authenticates a cookie against live enabled-account and session rows. [IdentityController](../apps/api/src/identity.ts) authorizes reads and writes from the verified principal. Profile fields are allowlisted, the password requires a current-password check, and session IDs are scoped to the caller. A foreign ID returns the same error as a missing one. Protected mutations recheck the session inside the transaction. PostgreSQL is authoritative.
 
-[Policy](../apps/api/src/policy.ts) tests the four role ceilings for ordinary active-workspace operations with scoped, active grants. Missing membership denies access. No endpoint currently grants or accepts a workspace role. Future callers must load the grant and lifecycle from PostgreSQL and apply the target-specific restrictions below. The ceiling alone cannot authorize invitations, owner transfers or archived actions. Those checks and membership workflows require P3 approval.
+[Policy](../apps/api/src/policy.ts) tests the four role ceilings for ordinary active-workspace operations with scoped, active grants and the role-target matrix. Missing membership denies access. Future callers must load the grant and lifecycle from PostgreSQL and apply the target-specific restrictions below.
 
 Identity answers who holds a session; authorization decides what that account can do **now**. Scope is a workspace. There is no public document link, guest role, per-document override or privileged demo bypass. A viewer is a read-only collaborator, not a commenter.
 

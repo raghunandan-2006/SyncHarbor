@@ -2,7 +2,7 @@
 
 **An offline-first collaborative workspace for small teams.** A team can plan a release, co-edit a brief, lose connectivity, and return to a shared document without guessing where its changes were saved.
 
-**Phase 2 · local review gate.** [Identity and account safety](docs/PHASE_2.md) adds real PostgreSQL accounts alongside the [Phase 1 preview](docs/PHASE_1.md). The workspace still uses synthetic, read-only examples. Human visual acceptance is pending. The collaboration story below describes the longer-term goal.
+**Phase 3 · local review gate.** [Workspace access](docs/PHASE_3.md) adds real PostgreSQL workspaces, invitations and memberships to [identity and account safety](docs/PHASE_2.md). The [Phase 1 preview](docs/PHASE_1.md) still displays synthetic, read-only documents and tasks. Human visual acceptance is pending. The collaboration story below describes the longer-term goal.
 
 ## Local use
 
@@ -27,7 +27,7 @@ node $syncNpm run db:setup
 node $syncNpm run dev
 ```
 
-Open [Home](http://127.0.0.1:4317/#/home) or the [landing page](http://127.0.0.1:4317/#/about). Use Ctrl+K for sample search and the profile menu for theme. Vite refreshes web edits. Restart the command after API edits. For production build review, stop development with Ctrl+C, then run the following.
+Open [My workspaces](http://127.0.0.1:4317/#/workspaces), [Home preview](http://127.0.0.1:4317/#/home) or the [landing page](http://127.0.0.1:4317/#/about). Use Ctrl+K in the preview for sample search and the profile menu for theme. Vite refreshes web edits. Restart the command after API edits. For production build review, stop development with Ctrl+C, then run the following.
 
 ```powershell
 node $syncNpm run build
@@ -44,6 +44,16 @@ Use a fresh browser profile on a trusted machine. If 4317 or 4318 is already occ
 2. [Sign in](http://127.0.0.1:4317/#/login) separately. In [Account settings](http://127.0.0.1:4317/#/account), save a name and theme, then reload.
 3. Sign in again in a separate private browser context. Refresh sessions in the first window, revoke the other session and reload there. Sign in again, change your password privately, then verify the previous session has ended. Sign out. Test data you create here persists in development.
 4. Press Ctrl+C in the launcher. If no other SyncHarbor process needs the databases, run `node $syncNpm run db:stop`. Never remove the volumes as a shutdown step.
+
+### Synthetic workspace demonstration
+
+1. Register and sign in with two synthetic accounts in independent browser profiles, using the account demonstration above. Keep their passwords private.
+2. In the first profile open My workspaces. Create two spaces, select each and rename one. The creator is Owner.
+3. In the first space select an invited role and create a one-use invitation. Copy the link directly to the second trusted browser profile. Sign in there if prompted, continue to the invitation, verify the workspace and role, then explicitly accept. Discard the link after use. Avoid storing it in screenshots, logs or saved documents.
+4. Switch spaces in both profiles. Inspect the different role controls, change the second account's role, and remove it. Its next authorized read fails even with its existing session. The UI rechecks on focus and polls while online.
+5. Invite the second account again if demonstrating ownership transfer. Confirm the successor and re-enter the current owner's password. The former owner becomes Administrator. The new owner can archive and reopen the space.
+
+Invitations are 24-hour bearer links under the approved design. Share only with the intended person. Email delivery, email-verified recipient binding, document collaboration and offline copies remain deferred.
 
 ### Fresh checkout only
 

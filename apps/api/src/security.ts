@@ -135,6 +135,13 @@ type Bucket = { hits: number; until: number; next: number };
 @Injectable()
 export class Throttle {
   private buckets = new Map<string, Bucket>();
+  workspace(req: AuthRequest, res: Response, action: string) {
+    this.take(
+      mac("workspace:" + action + ":" + req.principal.accountId),
+      60,
+      res,
+    );
+  }
   private take(key: string, max: number, res: Response, backoff = false) {
     const now = Date.now();
     if (this.buckets.size >= 4096)
