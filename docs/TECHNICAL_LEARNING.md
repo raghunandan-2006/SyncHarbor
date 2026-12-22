@@ -1,5 +1,34 @@
 # Technical learning and portfolio evidence
 
+## Phase 5A · rich text and replicated documents
+
+Read [schema and collaboration configuration](../packages/editor/index.ts), [document route integration](../apps/web/src/DocumentsWorkspace.tsx), [editor lifecycle and toolbar](../apps/web/src/DocumentEditor.tsx), [clipboard cleaning](../apps/web/src/editor-paste.ts), and [deterministic experiments](../tests/unit/editor.test.ts).
+
+| Concept | SyncHarbor example | Trade-off and interview question |
+| --- | --- | --- |
+| Rich-text editor architecture | The editable DOM presents a structured document, with selections, transactions and commands. React renders chrome and controls. | The DOM is a view of structured state. Why can replacing innerHTML during typing lose selection and undo history? |
+| Tiptap and ProseMirror | Tiptap extensions assemble the ProseMirror schema and commands. ProseMirror maintains immutable tree-shaped editor state and applies transactions. | An extension simplifies interaction and adds schema constraints. What happens when two clients have different extensions? |
+| Structured schemas | Schema version 1 admits paragraph, heading, list/item, quote, code block, hard break and text nodes, with five supported marks. | Restricting structure simplifies rendering and validation. How would you introduce a new node without destroying older clients' content? |
+| CRDT | The Yjs `body` XML fragment represents the rich-text tree. Peers merge small structural operations with stable IDs. Concurrent inserts into a paragraph can both survive. | Merge resolves structural conflicts, while a human still reviews meaning. What if two people change the same sentence in incompatible ways? |
+| Eventual consistency | Independent replicas may temporarily differ. When all updates, including formatting cleanup, have arrived, the seeded model checks verify the same supported tree and Yjs snapshot. | Eventual convergence requires eventual delivery and repair. What if a causal predecessor is lost forever? |
+| Commutativity | Two independent Yjs updates can be delivered A then B or B then A and converge when dependencies settle. | Network ordering alone is insufficient to establish delivery completeness. How would you test this property? |
+| Associativity | Grouping binary updates for delivery does not change their settled effect. | Batch sizes affect latency and resource bounds. When would you choose incremental updates instead of one large batch? |
+| Idempotency | Applying the same update 1,000 times leaves an equivalent replica. | Domain effects still need receipts. Why can the body be idempotent while an audit event is duplicated? |
+| Causal dependencies | An update deleting a character can arrive before the insertion it refers to. The delayed predecessor test checks repair. | A complete-looking editor may have pending structures or delete ranges. Why must checkpointing wait for causal closure? |
+| Y.Doc and shared types | A Y.Doc owns client clocks and shared types. `getXmlFragment('body')` contains Y.XmlElement nodes and Y.XmlText with formatting attributes. | A fresh replica is created for each scoped route. What could go wrong if two unrelated documents used one shared fragment? |
+| Binary updates | `Y.encodeStateAsUpdate` produces bytes representing known structures and deletion information. `Y.applyUpdate` integrates those bytes. | Serialized JSON is useful for test comparison or future rendering, but whole-tree replacement would discard CRDT identity. How does a binary update differ from a JSON patch? |
+| State vectors and differential sync | `Y.encodeStateVector` records observed client clocks. Pass a receiver's vector to `encodeStateAsUpdate` to compute a missing-state response. | Clocks alone omit deletion information. Why also compare deletion sets or supported structure when verifying convergence? |
+| Transaction origins | y-tiptap labels local binding transactions with `ySyncPluginKey`. Model tests apply remote updates with a separate symbol. | Origins are local process labels. Why should a server derive the authenticated user independently of a client origin? |
+| Collaborative undo and redo | StarterKit history is disabled. The Collaboration extension's Yjs undo manager tracks local binding-origin edits. Changes close together can share its default 500 ms group. | Independent remote edits survive local undo, but text dependencies can make undo surprising. What should happen to undo history when switching generations? |
+| Resource lifecycle | A React key includes account, session, workspace, grant, resource and generation. The editor effect cleans up the unload/click warnings, Tiptap view and Y.Doc. | Disposal forfeits the in-memory body. Why should a metadata rename avoid remounting the editor? |
+| Sanitization and validation | The paste path removes active and embedded elements in an inert template, strips disallowed attributes, and parses the remaining HTML with the schema. Transaction validation bounds content and checks links. | The server will need independent binary and structural validation before accepting a mutation. Why is stripping `<script>` alone insufficient? |
+| Client/server authorization | Server-verified metadata gates rendering. Client editability reflects the active role, and revalidation releases the body when access ends. | A crafted client could bypass UI controls. Where should WebSocket join, update, receipt and delivery permission be enforced? |
+| Temporary and durable state | The body lives in RAM and displays an explicit unsaved status. No device or server receipt exists. | A durable local commit to IndexedDB and a durable server commit are separate milestones. When may the UI honestly report Synced? |
+
+### Hands-on exercise
+
+Run the focused CRDT suite with `npm exec -- vitest run tests/unit/editor.test.ts` in the documented Node environment. Change a seed or delivery schedule, examine both supported structure and snapshot equality, then deliver missing differentials. Inspect the scope key and follow mounting and cleanup while switching document routes. Try a safe link, an unsupported protocol and a local undo in a synthetic document. Continue with the P5B authorization fence only after approval.
+
 ## Phase 4 · hierarchy and lifecycle
 
 Read [the schema](../apps/api/prisma/schema.prisma), [migration 0004](../apps/api/prisma/migrations/202612210004_documents/migration.sql), [resource service](../apps/api/src/resources.ts), [workspace controller](../apps/api/src/workspaces.ts) and [workspace UI](../apps/web/src/Workspaces.tsx). The disposable PostgreSQL tests exercise those paths directly.

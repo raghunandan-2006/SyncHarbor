@@ -15,6 +15,7 @@ import type {
 import { createApp } from "../../apps/api/dist/app.js";
 import { databaseConfig } from "../../apps/api/dist/database.js";
 import { digest } from "../../apps/api/dist/password.js";
+import { schemaVersion } from "@syncharbor/editor";
 
 let app: INestApplication,
   base: string,
@@ -1533,3 +1534,48 @@ test("resource limits count archived metadata and preserve a complete bounded li
   expect(trash.folders.map((item) => item.id)).toEqual([folder.id]);
   expect(trash.documents.map((item) => item.id)).toEqual([doc.id]);
 }, 30000);
+
+test("editor metadata is generation-scoped and has no REST body write path", async () => {
+  const space = await owner.create("Editor foundation");
+  await join(owner, space, editor, "editor");
+  await join(owner, space, viewer, "viewer");
+  const doc = await createItem(owner, space, "documents", "Temporary draft");
+  const route = itemPath(space, doc);
+  for (const actor of [owner, editor, viewer]) {
+    const metadata = await actor.json<ResourceView>(route);
+    expect(metadata.id).toBe(doc.id);
+    expect(metadata.generation).toBe(1);
+    expect(Object.keys(metadata)).not.toContain("body");
+  }
+  expect((await outsider.request(route)).status).toBe(404);
+  expect(
+    (
+      await owner.request(route, "PATCH", {
+        name: doc.name,
+        parentId: "",
+        revision: String(doc.revision),
+        body: "synthetic",
+      })
+    ).status,
+  ).toBe(422);
+  const archived: ResourceView = await (
+    await transition(owner, space, doc, "archive")
+  ).json();
+  expect((await editor.request(route)).status).toBe(404);
+  const recovered: ResourceView = await (
+    await transition(owner, space, archived, "recover")
+  ).json();
+  expect(recovered.generation).toBe(2);
+  const rows = await migration.query(
+    'SELECT number, "schemaVersion", baseline, "headSequence"::text FROM "DocumentGeneration" WHERE "documentId"=$1 ORDER BY number',
+    [doc.id],
+  );
+  expect(rows.rows).toEqual(
+    [1, 2].map((number) => ({
+      number,
+      schemaVersion,
+      baseline: "empty",
+      headSequence: "0",
+    })),
+  );
+});

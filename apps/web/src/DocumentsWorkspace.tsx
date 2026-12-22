@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useEffect,
   useRef,
   useState,
@@ -31,6 +33,7 @@ import {
   useWorkspaceQuery,
   useActions,
 } from "./workspace-data";
+const DocumentEditor = lazy(() => import("./DocumentEditor"));
 
 type ResourceDialog =
   | { action: "create"; kind: ResourceKind }
@@ -348,7 +351,11 @@ export default function DocumentsWorkspace({
         ? "Moved to Trash."
         : d.action === "recover"
           ? "Restored."
-          : "Changes saved.",
+          : d.action === "create"
+            ? kind === "document"
+              ? "Document created."
+              : "Folder created."
+            : "Metadata saved.",
     );
   }
   const unavailable =
@@ -388,7 +395,9 @@ export default function DocumentsWorkspace({
     <section className="document-workspace workspace-detail">
       <div className="workspace-heading">
         <div>
-          <small className="eyebrow">Document workspace</small>
+          {!currentDocument && (
+            <small className="eyebrow">Document workspace</small>
+          )}
           <h2>{space.name}</h2>
         </div>
         <Link className="button" href={url}>
@@ -422,7 +431,12 @@ export default function DocumentsWorkspace({
           <h3>Folders</h3>
           {folders.length ? folderTree(null) : <p>No folders yet.</p>}
         </nav>
-        <section className="identity-panel document-content">
+        <section
+          className={
+            "identity-panel document-content" +
+            (currentDocument ? " document-editor-panel" : "")
+          }
+        >
           <nav aria-label="Breadcrumb" className="document-breadcrumb">
             <Link href={url + "/documents"}>Documents</Link>
             {!trash &&
@@ -491,22 +505,26 @@ export default function DocumentsWorkspace({
                 </p>
               )}
               {currentDocument ? (
-                <div className="document-empty">
-                  <FileText />
-                  <p>
-                    Document created by {author(currentDocument.creatorId)} on{" "}
-                    {new Date(currentDocument.createdAt).toLocaleString()}
-                  </p>
-                  <p>
-                    Last modified by {author(currentDocument.modifierId)} on{" "}
-                    {new Date(currentDocument.updatedAt).toLocaleString()}
-                  </p>
-                  <h3>Document content</h3>
-                  <p>
-                    Rich-text editing arrives in Phase 5. This document is ready
-                    for metadata management.
-                  </p>
-                </div>
+                <>
+                  <div className="document-attribution">
+                    <p>
+                      Document created by {author(currentDocument.creatorId)} on{" "}
+                      {new Date(currentDocument.createdAt).toLocaleString()}
+                    </p>
+                    <p>
+                      Last modified by {author(currentDocument.modifierId)} on{" "}
+                      {new Date(currentDocument.updatedAt).toLocaleString()}
+                    </p>
+                  </div>
+                  <Suspense
+                    fallback={<p role="status">Loading document editor…</p>}
+                  >
+                    <DocumentEditor
+                      key={`${account.id}:${account.sessionId}:${space.id}:${space.grantRevision}:${currentDocument.id}:${currentDocument.generation}`}
+                      writable={writable}
+                    />
+                  </Suspense>
+                </>
               ) : (
                 <>
                   {trash && (
@@ -629,8 +647,10 @@ export default function DocumentsWorkspace({
             )}
             {dialog.action === "archive" && (
               <p>
-                Move {dialog.item.name} to Trash? Folders must be empty,
-                including archived children.
+                Move {dialog.item.name} to Trash?{" "}
+                {dialog.item.kind === "folder"
+                  ? "Folders must be empty, including archived children."
+                  : "Any temporary editor content will be discarded."}
               </p>
             )}
             {dialog.action === "recover" && (

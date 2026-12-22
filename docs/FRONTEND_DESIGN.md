@@ -1,5 +1,9 @@
 # Product design · the working harbor
 
+## Phase 5A document editor
+
+The real workspace route retains breadcrumbs, title, created and modified metadata, and document actions. The [rich-text editor](../apps/web/src/DocumentEditor.tsx) adds a wrapping named formatting toolbar, pressed/disabled states, Arrow/Home/End navigation, keyboard shortcuts, link dialog and readable body width. It uses the existing light/dark colors and visible focus. Viewers receive a labeled read-only surface. Loading and initialization errors have explicit feedback. Temporary-content status is visible above the body, changes to Unsaved after first edit, and warns that leaving, reloading or losing access discards edits. No presence or save confirmation is implied. The screenshots and browser evidence are recorded in [Phase 5A](PHASE_5A.md).
+
 ## Phase 4 document workspace
 
 From an active workspace choose Documents. Stable hash routes use workspace UUID and folder/document UUID. The desktop workspace presents the existing space selector, nested disclosure navigation, breadcrumbs and a resource list with title and modification date. The document route shows creation and modification metadata and the Phase 5 editing boundary. The layout stacks at narrow widths, using existing appearance tokens and semantic controls. A context disclosure offers Rename, Move and Move to Trash, with modal confirmation and accessible form labels. Move choices disable known invalid destinations and include the reason. Creation disables New folder at depth eight. The recovery dialog previews the original folder or root fallback. Trash lists archived items and allows explicit recovery. Shared documents are those created by other workspace members.

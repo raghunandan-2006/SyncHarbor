@@ -1,5 +1,9 @@
 # Security design and residual risk
 
+## Phase 5A rich-text boundary
+
+The shared Tiptap schema permits paragraphs, heading levels 2–4, semantic emphasis, supported lists and tasks, hard breaks, quotes, code blocks and HTTP(S) links. Other node/mark types are unavailable. The editor validates structured content, allowed attributes, 250,000 ProseMirror content units, 5,000 nodes and depth 16 before accepting local transactions. Links require an absolute HTTP or HTTPS URL up to 2,048 characters without credentials, whitespace or control characters. External links carry noopener, noreferrer and nofollow. Pasted HTML is parsed in an inert template, active/embedded elements are discarded, attributes are allowlisted, and ProseMirror admits supported structure. Clipboard HTML and text are limited to one million code units before parsing, and file paste/drop is refused. No raw HTML rendering is used. The limits are a local usability and XSS boundary. P5B must independently bound and validate binary updates, schema, resulting state and dependencies on an isolated server replica, rechecking live authorization and generation for mutation and delivery. Local read-only affordances provide no server mutation authority.
+
 Phase 4 reuses verified session, Origin and CSRF guards, exact JSON-field validation, redacted correlation logs and live workspace grants. Resource creation has a per-account throttle and bounded collection capacity. Mutation events contain actor, workspace, action kind, target UUID and request ID, and commit inside the same transaction. Runtime can select and insert resource metadata and modify lifecycle, labels and parent columns, but cannot update identity/workspace/creator fields, modify generation history or delete any resources. The migration login owns schema changes. The API does not expose arbitrary event reads. See [Phase 4 evidence](PHASE_4.md).
 
 ## Phase 3 workspace controls

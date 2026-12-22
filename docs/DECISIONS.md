@@ -1,5 +1,19 @@
 # Decision record and compatibility review
 
+## Phase 5A · editor foundation
+
+| Decision | Rationale and alternatives |
+| --- | --- |
+| Tiptap 3.35.3, its matching ProseMirror bundle and collaboration extension, y-tiptap 3.3.3, Yjs 13.6.33 | The npm registry metadata declares MIT licenses and compatible React 19, matching Tiptap core/PM peers and Yjs ^13.6.13. Pin the direct versions, verify the resolved graph and audit. No hosted editor, transport or presence provider is required for this checkpoint. |
+| Shared schema version 1, named `body` fragment | Reuse the same configured schema in the browser and deterministic model tests. Limit nodes and marks, heading levels, document complexity and link protocols. Validate rich text before local transactions enter the binding. Future server validation must independently validate isolated binary updates and enforce bounds. |
+| One disposable replica per authorized route identity | Scope by account, session, workspace, grant revision, document and generation. A metadata rename preserves the replica. Navigation, access failure and lifecycle changes dispose it. No content REST command, browser storage or provider is added. The temporary blank document is independent of the future server-seeded checkpoint. |
+| Collaboration undo manager | Disable StarterKit UndoRedo. The binding tracks its own local transaction origin, with a 500 ms default capture window. Applying a remote test update with an explicit origin excludes it from local undo history. |
+| Explicit temporary status and loss warning | In-memory edits may disappear on leaving the document, reloading, losing access or connectivity. Browser unload and voluntary navigation warnings minimize accidental loss. Durable states require later protocol and storage work. |
+
+The user approved the Phase 5A dependency installation on 22 December 2026. The original Phase 5 requirements and review targets stay in force. [Tiptap Collaboration](https://tiptap.dev/docs/editor/extensions/functionality/collaboration), [Tiptap configuration](https://tiptap.dev/docs/editor/getting-started/configure) and [Yjs update API](https://docs.yjs.dev/api/document-updates) guide the integration. Actual additional expenditure is ₹0.
+
+The model tests revealed merge-generated formatting cleanup that can leave equal logical documents with divergent deletion sets until additional differential exchanges occur. Preserve the bounded repair experiment and snapshot equality checks as P5B regressions. The later provider must handle causal closure and cleanup differences without bypassing authorization, generation checks or durable acceptance. See [the synchronization finding](SYNCHRONIZATION.md#differential-repair-finding).
+
 ## Phase 4 · document organization and recovery
 
 | Decision | Rationale and alternatives |

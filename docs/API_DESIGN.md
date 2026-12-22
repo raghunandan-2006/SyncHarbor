@@ -1,5 +1,7 @@
 # API and event design
 
+Phase 5A keeps the P4 resource API intact. The editor uses the returned document generation and the current grant revision to scope a disposable in-memory body. Resource metadata continues to omit content, and PATCH rejects additional body fields. Binary join and update contracts remain future P5 checkpoints.
+
 ## Implemented resource contract · P4
 
 All resource routes are relative to `/api/v1`. W abbreviates `/workspaces/{workspaceId}`. Operations use the Phase 3 session, CSRF and Origin rules. Requests accept exactly the listed string fields. An empty parentId designates the root. Rename/move supply the complete name and parentId plus decimal revision. UUIDs remain stable. No query parameters are accepted. ResourceView returns id, workspaceId, kind, parentId, name (the document title or folder label), creatorId, modifierId, createdAt, updatedAt, revision, archivedAt, archivedById and generation (null for folder). ResourceTree returns folders and documents arrays. All times are ISO UTC.

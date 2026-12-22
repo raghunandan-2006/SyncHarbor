@@ -1,6 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
 import { randomBytes, randomUUID } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
+import type { Editor } from "@tiptap/core";
+import type { Doc, UndoManager } from "yjs";
 
 async function account(page: Page, name: string) {
   const email = randomUUID() + "@example.invalid";
@@ -46,6 +48,410 @@ async function create(page: Page, name: string) {
   await dialog.getByRole("button", { name: "Create workspace" }).click();
   await expect(page.locator(".workspace-heading h2")).toHaveText(name);
 }
+
+test("temporary rich text, safe paste, undo, responsive toolbar and scoped editor lifetimes", async ({
+  page,
+}) => {
+  test.setTimeout(180000);
+  await account(page, "Editor Reviewer");
+  await page.getByRole("link", { name: "My workspaces" }).click();
+  await create(page, "Writing Studio");
+  await page.getByRole("link", { name: "Documents", exact: true }).click();
+  const nav = page.getByRole("navigation", { name: "Document navigation" });
+  const editor = page.getByRole("textbox", { name: "Document content" });
+  const toolbar = page.getByRole("toolbar", { name: "Document formatting" });
+  let externalRequests = 0;
+  await page.route("https://example.invalid/**", async (route) => {
+    externalRequests++;
+    await route.abort();
+  });
+  const format = (name: string) =>
+    toolbar.getByRole("button", { name, exact: true });
+  async function newDocument(name: string) {
+    await page.getByRole("button", { name: "New document" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Name", { exact: true }).fill(name);
+    await dialog.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(editor).toBeEditable();
+    await expect(editor).toHaveText("");
+  }
+  async function screen(name: string) {
+    if (test.info().project.name === "chromium")
+      await page.screenshot({
+        path: `.review/phase-5a/${name}.png`,
+        fullPage: true,
+      });
+  }
+  async function paste(html: string, plain = "") {
+    const handled = await editor.evaluate(
+      (element, data) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text/html", data.html);
+        clipboardData.setData("text/plain", data.plain);
+        const event = new ClipboardEvent("paste", {
+          clipboardData,
+          bubbles: true,
+          cancelable: true,
+        });
+        // Some engines restrict clipboard data on untrusted synthetic events.
+        // Supply the same readable transfer shape a real paste handler sees.
+        Object.defineProperty(event, "clipboardData", {
+          value: {
+            files: clipboardData.files,
+            getData: (format: string) =>
+              format === "text/html"
+                ? data.html
+                : format === "text/plain"
+                  ? data.plain
+                  : "",
+          },
+        });
+        return !element.dispatchEvent(event);
+      },
+      { html, plain },
+    );
+    expect(handled).toBe(true);
+  }
+  async function observeDisposal() {
+    await editor.evaluate((element) => {
+      const instance = (element as HTMLElement & { editor?: Editor }).editor!;
+      const doc = instance.extensionManager.extensions.find(
+        (extension) => extension.name === "collaboration",
+      )!.options.document as Doc;
+      const manager = instance.state.plugins
+        .map((plugin) => plugin.getState(instance.state))
+        .find((state) => state?.undoManager)?.undoManager as UndoManager;
+      const measuredWindow = window as Window & {
+        previousEditor?: () => boolean;
+      };
+      measuredWindow.previousEditor = () =>
+        instance.isDestroyed &&
+        doc.isDestroyed &&
+        !manager.trackedOrigins.has(manager);
+    });
+  }
+  async function disposed() {
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          (
+            window as Window & { previousEditor?: () => boolean }
+          ).previousEditor?.(),
+        ),
+      )
+      .toBe(true);
+    await page.evaluate(
+      () =>
+        delete (window as Window & { previousEditor?: () => boolean })
+          .previousEditor,
+    );
+  }
+  await newDocument("Launch brief");
+  const firstRoute = page.url();
+  await expect(
+    page.getByText("Temporary content", { exact: true }),
+  ).toBeVisible();
+  await expect(format("Undo")).toBeDisabled();
+  await screen("blank");
+  await editor.fill("Release plan");
+  await expect(
+    page.getByText("Unsaved · temporary content", { exact: true }),
+  ).toBeVisible();
+  await editor.press("Control+a");
+  await editor.press("Control+b");
+  await expect(editor.locator("strong")).toHaveText("Release plan");
+  await expect(format("Bold")).toHaveAttribute("aria-pressed", "true");
+  await editor.press("Control+i");
+  await editor.press("Control+u");
+  await format("Strikethrough").click();
+  await expect(editor.locator("em")).toHaveText("Release plan");
+  await expect(editor.locator("u")).toHaveText("Release plan");
+  await expect(editor.locator("s")).toHaveText("Release plan");
+  await format("Heading 2").click();
+  await expect(editor.locator("h2")).toHaveText("Release plan");
+  await format("Paragraph").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(format("Heading 2")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(editor.locator("p")).toHaveText("Release plan");
+  await format("Blockquote").click();
+  await expect(editor.locator("blockquote")).toHaveText("Release plan");
+  await format("Blockquote").click();
+  await expect(editor.locator("blockquote")).toHaveCount(0);
+  await format("Code block").click();
+  await expect(editor.locator("pre")).toHaveText("Release plan");
+  await format("Code block").click();
+  await expect(editor.locator("pre")).toHaveCount(0);
+  await editor.press("End");
+  await editor.press("Enter");
+  await page.keyboard.insertText("Prepare review");
+  await format("Bullet list").click();
+  await expect(editor.locator("ul li")).toHaveText("Prepare review");
+  await format("Numbered list").click();
+  await expect(editor.locator("ol li")).toHaveText("Prepare review");
+  await format("Task list").click();
+  await expect(
+    editor.locator("ul[data-type=taskList] li > div > p"),
+  ).toHaveText("Prepare review");
+  await editor.getByRole("checkbox").check();
+  await expect(editor.locator("li[data-checked=true]")).toHaveCount(1);
+  await audit(page);
+  await screen("task-list");
+  // Paste a structured synthetic document, including potentially active HTML.
+  await editor.press("Control+a");
+  await paste(
+    '<h2>Release checklist</h2><p><strong>Prepare</strong> the review and <em>confirm</em> the launch window.</p><blockquote>Keep the checklist short.</blockquote><pre><code>npm test</code></pre><ul><li>Review copy</li></ul><ol><li>Confirm time</li></ol><p><a href="https://example.invalid/guide" onclick="alert(1)">Guide</a> <a href="javascript:alert(1)">Danger</a><img src="https://example.invalid/pixel" onerror="alert(1)"><script>alert(1)</script><iframe src="https://example.invalid"></iframe><svg onload="alert(1)"></svg></p>',
+  );
+  await expect(editor.locator("h2")).toHaveText("Release checklist");
+  await expect(editor.locator("blockquote")).toHaveText(
+    "Keep the checklist short.",
+  );
+  await expect(editor.locator("pre")).toHaveText("npm test");
+  await expect(editor.locator("a")).toHaveCount(1);
+  await expect(editor.locator("a")).toHaveAttribute(
+    "href",
+    "https://example.invalid/guide",
+  );
+  await expect(editor.locator("a")).toHaveAttribute(
+    "rel",
+    "noopener noreferrer nofollow",
+  );
+  await expect(
+    editor.locator("script, img, iframe, svg, [onclick], [onerror], [onload]"),
+  ).toHaveCount(0);
+  await expect(editor).toContainText("Danger");
+  expect(externalRequests).toBe(0);
+  await editor.press("Control+End");
+  await editor.press("Control+k");
+  const linkDialog = page.getByRole("dialog", { name: "Insert or edit link" });
+  await expect(linkDialog.getByLabel("Link URL")).toBeFocused();
+  await screen("link-dialog");
+  await linkDialog.getByLabel("Link URL").fill("data:text/html,unsafe");
+  await linkDialog.getByRole("button", { name: "Apply link" }).click();
+  await expect(linkDialog.getByRole("alert")).toBeVisible();
+  await linkDialog.getByLabel("Link URL").fill("https://example.invalid/notes");
+  await linkDialog.getByRole("button", { name: "Apply link" }).click();
+  await expect(linkDialog).toHaveCount(0);
+  await expect(editor).toBeFocused();
+  await expect(
+    editor.locator('a[href="https://example.invalid/notes"]'),
+  ).toHaveCount(1);
+  await screen("link-and-formatting");
+  // Undo and redo a separately grouped insertion and deletion.
+  await page.waitForTimeout(550);
+  await editor.press("Control+End");
+  await page.keyboard.insertText(" sample");
+  await expect(editor).toContainText(" sample");
+  await editor.press("Control+z");
+  await expect(editor).not.toContainText(" sample");
+  await editor.press("Control+Shift+z");
+  await expect(editor).toContainText(" sample");
+  await page.waitForTimeout(550);
+  await editor.press("Backspace");
+  await expect(editor).not.toContainText(" sample");
+  await format("Undo").click();
+  await expect(editor).toContainText(" sample");
+  await format("Redo").click();
+  await expect(editor).not.toContainText(" sample");
+  await editor.press("Control+End");
+  await editor.press("Enter");
+  const beforeOversize = await editor.textContent();
+  await paste("<p>" + "x".repeat(250001) + "</p>");
+  await expect(
+    page.getByRole("alert").filter({ hasText: "supported size" }),
+  ).toBeVisible();
+  await expect(editor).not.toContainText("x".repeat(100));
+  expect(await editor.textContent()).toBe(beforeOversize);
+  await paste("<p>" + "x".repeat(1_000_001) + "</p>");
+  expect(await editor.textContent()).toBe(beforeOversize);
+  for (const [width, theme] of [
+    [320, "dark"],
+    [768, "light"],
+    [1440, "light"],
+    [1920, "dark"],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.getByRole("combobox", { name: "Theme" }).selectOption(theme);
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      )
+      .toBe(true);
+    expect(
+      await toolbar.evaluate((element) =>
+        [...element.querySelectorAll("button")].every((button) => {
+          const box = button.getBoundingClientRect();
+          return box.left >= 0 && box.right <= innerWidth && box.width >= 44;
+        }),
+      ),
+    ).toBe(true);
+    await audit(page);
+    await screen(`editor-${width}-${theme}`);
+    if (width <= 768) {
+      const reflow = await page.evaluate(() => {
+        document.documentElement.style.fontSize = "200%";
+        const overflow = document.documentElement.scrollWidth - innerWidth;
+        const controlsOutside = [
+          ...document.querySelectorAll(".formatting-toolbar button"),
+        ].filter((button) => {
+          const box = button.getBoundingClientRect();
+          return box.left < -1 || box.right > innerWidth + 1;
+        }).length;
+        document.documentElement.style.fontSize = "";
+        return { overflow, controlsOutside };
+      });
+      expect(reflow).toEqual({ overflow: 0, controlsOutside: 0 });
+    }
+  }
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        getComputedStyle(document.querySelector(".identity")!)
+          .getPropertyValue("--speed")
+          .trim(),
+      ),
+    )
+    .toBe("0s");
+  await page.setViewportSize({ width: 1440, height: 940 });
+  await page.getByRole("combobox", { name: "Theme" }).selectOption("light");
+  // Representative local editing sample: 50 KiB across paragraphs, input to next rendered frame.
+  await editor.press("Control+a");
+  const paragraphs = Array.from(
+    { length: 256 },
+    (_, index) =>
+      `<p>${index} ${"Synthetic launch planning and review details. ".repeat(5)}</p>`,
+  ).join("");
+  await paste(paragraphs);
+  const size = await editor.evaluate(
+    (element) => new TextEncoder().encode(element.textContent ?? "").length,
+  );
+  expect(size).toBeGreaterThan(50000);
+  await editor.press("Control+End");
+  const timings: number[] = [];
+  for (let sample = 0; sample < 20; sample++) {
+    await editor.evaluate((element) => {
+      const measuredWindow = window as Window & {
+        localEditMeasurement?: Promise<number>;
+      };
+      measuredWindow.localEditMeasurement = new Promise<number>((resolve) => {
+        element.addEventListener(
+          "beforeinput",
+          () => {
+            const start = performance.now();
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => resolve(performance.now() - start)),
+            );
+          },
+          { once: true },
+        );
+      });
+    });
+    await page.keyboard.insertText("x");
+    timings.push(
+      await page.evaluate(
+        () =>
+          (window as Window & { localEditMeasurement?: Promise<number> })
+            .localEditMeasurement!,
+      ),
+    );
+  }
+  timings.sort((a, b) => a - b);
+  console.log(
+    `editor local ${test.info().project.name}: ${size} bytes, ${timings.length} samples, median ${((timings[9]! + timings[10]!) / 2).toFixed(1)} ms, p95 ${timings[18]!.toFixed(1)} ms`,
+  );
+  // Cancel a navigation warning before explicitly discarding the temporary body.
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await nav.getByRole("link", { name: "All folders and documents" }).click();
+  await expect(page).toHaveURL(firstRoute);
+  await expect(editor).toContainText("Synthetic launch planning");
+  page.once("dialog", (dialog) => dialog.accept());
+  await observeDisposal();
+  await nav.getByRole("link", { name: "All folders and documents" }).click();
+  await disposed();
+  await newDocument("Second draft");
+  const secondRoute = page.url();
+  await expect(format("Undo")).toBeDisabled();
+  for (let cycle = 0; cycle < 3; cycle++) {
+    await observeDisposal();
+    await page.goto(firstRoute);
+    await expect(editor).toBeEditable();
+    await disposed();
+    await expect(editor).toHaveText("");
+    await expect(format("Undo")).toBeDisabled();
+    await observeDisposal();
+    await page.goto(secondRoute);
+    await expect(editor).toHaveText("");
+    await disposed();
+    await expect(page.locator(".tiptap")).toHaveCount(1);
+  }
+  await editor.fill("Only in the second document");
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "New workspace" }).click();
+  await page
+    .getByRole("dialog")
+    .getByLabel("Workspace name")
+    .fill("Independent Studio");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Create workspace" })
+    .click();
+  await expect(
+    page.getByRole("textbox", { name: "Document content" }),
+  ).toHaveCount(0);
+  await page.getByRole("link", { name: "Documents", exact: true }).click();
+  await newDocument("Independent draft");
+  await expect(format("Undo")).toBeDisabled();
+  await expect(editor).not.toContainText("Only in the second document");
+  await screen("independent-document");
+  await editor.fill("Temporary reload sample");
+  const acceptUnload = (dialog: import("@playwright/test").Dialog) =>
+    void dialog.accept();
+  page.on("dialog", acceptUnload);
+  await page.reload();
+  page.off("dialog", acceptUnload);
+  await expect(editor).toBeEditable();
+  await expect(editor).toHaveText("");
+  await expect(format("Undo")).toBeDisabled();
+  expect(externalRequests).toBe(0);
+  const archivedRoute = page.url();
+  await editor.fill("Discarded before recovery");
+  await observeDisposal();
+  await page
+    .getByRole("button", { name: "Actions for Independent draft" })
+    .click();
+  await page
+    .getByRole("button", { name: "Move to Trash", exact: true })
+    .click();
+  await expect(
+    page
+      .getByRole("dialog")
+      .getByText(/temporary editor content will be discarded/),
+  ).toBeVisible();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Move to Trash" })
+    .click();
+  await disposed();
+  await page.goto(archivedRoute);
+  await expect(
+    page
+      .getByRole("alert")
+      .filter({ hasText: "This resource is unavailable." }),
+  ).toBeVisible();
+  await expect(editor).toHaveCount(0);
+  await nav.getByRole("link", { name: "Trash", exact: true }).click();
+  await page.getByRole("button", { name: "Restore", exact: true }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Restore", exact: true })
+    .click();
+  await expect(editor).toBeEditable();
+  await expect(editor).toHaveText("");
+  await expect(format("Undo")).toBeDisabled();
+  expect(page.url()).toBe(archivedRoute);
+});
+
 test("persistent document workspace, hierarchy, metadata and Trash across themes and widths", async ({
   page,
 }) => {
@@ -173,9 +579,7 @@ test("persistent document workspace, hierarchy, metadata and Trash across themes
   ).toBeVisible();
   const stable = page.url();
   await expect(
-    content.getByText("Rich-text editing arrives in Phase 5.", {
-      exact: false,
-    }),
+    content.getByRole("textbox", { name: "Document content" }),
   ).toBeVisible();
   await screen("document");
   await audit(page);
@@ -505,6 +909,20 @@ test("real workspace onboarding, switch, invite and revoke in separate browser c
         .getByText(/Document created by Harbor Owner/),
     ).toBeVisible();
     await expect(
+      guest.getByRole("textbox", { name: "Document content" }),
+    ).toHaveAttribute("contenteditable", "false");
+    await expect(
+      guest.getByRole("toolbar", { name: "Document formatting" }),
+    ).toHaveCount(0);
+    await expect(
+      guest.getByText("No shared document content has been persisted yet."),
+    ).toBeVisible();
+    if (test.info().project.name === "chromium")
+      await guest.screenshot({
+        path: ".review/phase-5a/viewer.png",
+        fullPage: true,
+      });
+    await expect(
       guest.getByRole("button", { name: "New document" }),
     ).toHaveCount(0);
     await expect(
@@ -540,6 +958,12 @@ test("real workspace onboarding, switch, invite and revoke in separate browser c
     await expect(
       guest.getByRole("button", { name: "Actions for Team notes" }),
     ).toBeVisible();
+    await expect(
+      guest.getByRole("textbox", { name: "Document content" }),
+    ).toBeEditable();
+    await guest
+      .getByRole("textbox", { name: "Document content" })
+      .fill("Revocable temporary draft");
     for (const [width, theme] of [
       [320, "light"],
       [768, "dark"],
@@ -586,6 +1010,10 @@ test("real workspace onboarding, switch, invite and revoke in separate browser c
     await expect(
       guest.getByRole("heading", { name: "Workspace access ended" }),
     ).toBeVisible({ timeout: 18000 });
+    await expect(
+      guest.getByRole("textbox", { name: "Document content" }),
+    ).toHaveCount(0);
+    await expect(guest.getByText("Revocable temporary draft")).toHaveCount(0);
     await expect(guest.getByText("Harbor Owner", { exact: true })).toHaveCount(
       0,
     );

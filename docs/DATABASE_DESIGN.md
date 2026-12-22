@@ -1,5 +1,7 @@
 # PostgreSQL design
 
+Phase 5A introduces schema version 1 for the temporary browser editor. All four versioned migrations and immutable logical empty generation records stay in effect. No body rows or checkpoint bytes are persisted. An authorized later checkpoint must seed and validate the actual Yjs representation under the existing generation fence before accepting updates.
+
 ## Phase 4 implementation
 
 [Migration 0004](../apps/api/prisma/migrations/202612210004_documents/migration.sql) adds Folder, Document and DocumentGeneration. Each resource has an immutable UUID, workspace, nullable parent, normalized name or title, immutable creator and creation time, latest modifier and modification time, positive revision and paired archive timestamp/actor. References restrict deletion and key changes. Both parent foreign keys include workspace ID, including the self-relation on Folder. An immediate check rejects self-parenting. Creator, modifier and archive attribution reference Account.

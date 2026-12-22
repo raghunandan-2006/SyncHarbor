@@ -1,5 +1,9 @@
 # Authorization · deny by default
 
+## Phase 5A editor access
+
+The existing protected resource detail and tree requests gate the temporary editor. Owner, Administrator and Editor see editing controls, while Viewer sees a read-only body. Active session, current grant revision and resource generation partition the editor lifetime. Failed verification, archive and revocation remove the view and release its replica. Cross-tab invalidation, focus refresh and online polling retain the existing access behavior. P5B must reuse the server action policy and lifecycle fence at each join, mutation and delivery, independently of frontend affordances.
+
 ## Phase 4 enforcement
 
 The existing workspace-scoped transaction helper authorizes every resource endpoint before any resource query. Active Owner, Administrator, Editor and Viewer grants can read active folders, documents and hierarchy. Owners, Administrators and Editors can create, rename, move, archive, list Trash and recover. Viewers receive 403 for those actions. All ordinary access is denied for archived workspaces, including the Owner. Removed members and unrelated workspace/ID combinations receive 404. There is no per-document ACL or permanent-delete API. PostgreSQL constrains same-workspace parent links while live membership, lifecycle and descendant checks are enforced within the server transaction. Grant revocation and archive use the same ordered account/session and workspace fences.

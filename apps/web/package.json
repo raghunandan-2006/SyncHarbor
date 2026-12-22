@@ -7,6 +7,9 @@
   },
   "dependencies": {
     "@syncharbor/contracts": "*",
+    "@syncharbor/editor": "*",
+    "@tiptap/react": "3.35.3",
+    "yjs": "13.6.33",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "lucide-react": "1.94.0",

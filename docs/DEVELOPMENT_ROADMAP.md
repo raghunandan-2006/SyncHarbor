@@ -1,6 +1,6 @@
 # Development roadmap and review gates
 
-**Current stop · [P4 review](PHASE_4.md).** P4 implementation was explicitly authorized. Earlier human visual acceptance is pending. Wait for separate P5 approval. The approved phase order and exit criteria below are unchanged. Obtain approval for consequential installs, provisioning and publishing. Each phase includes UI, accessibility, errors, security, migrations, tests and documentation.
+**Current stop · [P5A review](PHASE_5A.md).** The user explicitly authorized P5A and the necessary editor dependencies. Earlier human visual acceptance is pending. Wait for separate P5B approval. The approved phase order and exit criteria below are unchanged. Obtain approval for consequential installs, provisioning and publishing. Each phase includes UI, accessibility, errors, security, migrations, tests and documentation.
 
 ## Traceability
 
@@ -58,6 +58,7 @@ Each functional requirement has exactly one primary exit gate. Later regression 
 
 ### P5 · online collaboration and durable acceptance
 
+- **Checkpoints:** P5A builds the rich-text editor, local-only CRDT replica, undo, schema, lifecycle, security and temporary status. P5B establishes secure WebSocket collaboration and server-side admission. P5C establishes durable update persistence, receipts, acknowledgements, catch-up and recovery. P5D adds presence and integrated security, performance and acceptance. Each checkpoint requires explicit approval before the next. The full P5 exit criteria below remain mandatory.
 - **Deliver:** first prove two-tab Tiptap/Yjs compatibility, local undo and caret awareness. Then implement authorized binary sessions, isolated validation, append/receipt transactions, room rebuild, checkpointing, catch-up, presence and truthful status UI. Online-only mode must warn when unsaved; offline persistence follows in P6.
 - **Exit:** two authenticated users see converged rich text, a viewer cannot inject changes, an invalid update cannot poison a room, and restart after a lost ack returns one committed effect. Demonstrate out-of-order dependency handling and bounded memory before expanding scope.
 - **Tests:** [fault and performance protocol](TESTING_STRATEGY.md), including 100 seeds, 1,000 duplicate deliveries, concurrent revoke, malformed input, committed-tail compaction, presence expiry, slow peers and paint budgets.

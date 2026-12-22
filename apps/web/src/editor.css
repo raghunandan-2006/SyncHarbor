@@ -1,0 +1,176 @@
+.document-attribution {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+.live-editor {
+  display: grid;
+  min-width: 0;
+  gap: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.editor-status {
+  display: grid;
+  gap: 4px;
+  background: var(--soft);
+  color: var(--ink);
+  padding: 12px 16px;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.editor-status strong {
+  color: var(--action);
+}
+.formatting-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 8px;
+  border-block: 1px solid var(--line);
+  background: var(--surface);
+}
+.format-button.button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px;
+  border-color: transparent;
+}
+.format-button.button[aria-pressed="true"] {
+  color: var(--action);
+  background: var(--soft);
+  border-color: var(--action);
+}
+.editor-paper {
+  min-width: 0;
+  background: var(--surface);
+  padding: clamp(12px, 3vw, 32px);
+}
+.editor-paper .tiptap {
+  max-width: 72ch;
+  margin: 0 auto;
+  min-height: 320px;
+  padding: 12px;
+  border-radius: 6px;
+  font-size: 1rem;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+.editor-paper .tiptap:focus-visible {
+  outline: 2px solid var(--action);
+  outline-offset: -2px;
+}
+.editor-paper
+  .tiptap[contenteditable="true"]
+  > p:only-child:has(> br.ProseMirror-trailingBreak:only-child)::before {
+  content: "Start writing…";
+  color: var(--muted);
+  position: absolute;
+  pointer-events: none;
+}
+.editor-paper .tiptap > * + * {
+  margin-top: 0.75em;
+}
+.editor-paper .tiptap h2,
+.editor-paper .tiptap h3,
+.editor-paper .tiptap h4 {
+  line-height: 1.3;
+  font-weight: 700;
+}
+.editor-paper .tiptap h2 {
+  font-size: 1.6em;
+}
+.editor-paper .tiptap h3 {
+  font-size: 1.3em;
+}
+.editor-paper .tiptap h4 {
+  font-size: 1.1em;
+}
+.editor-paper .tiptap ul,
+.editor-paper .tiptap ol {
+  padding-inline-start: 1.5em;
+}
+.editor-paper .tiptap ul {
+  list-style: disc;
+}
+.editor-paper .tiptap ol {
+  list-style: decimal;
+}
+.editor-paper .tiptap blockquote {
+  border-inline-start: 3px solid var(--action);
+  padding-inline-start: 1em;
+  color: var(--muted);
+}
+.editor-paper .tiptap pre {
+  background: var(--soft);
+  border: 1px solid var(--line);
+  padding: 12px;
+  border-radius: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, Consolas, monospace;
+}
+.editor-paper .tiptap a {
+  color: var(--action);
+  text-decoration: underline;
+}
+.editor-paper .tiptap ul[data-type="taskList"] {
+  list-style: none;
+  padding-inline-start: 0;
+}
+.editor-paper .tiptap ul[data-type="taskList"] > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.editor-paper .tiptap ul[data-type="taskList"] > li > label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  min-height: 32px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.editor-paper .tiptap ul[data-type="taskList"] > li > div {
+  flex: 1;
+  min-width: 0;
+}
+.editor-paper .tiptap input[type="checkbox"] {
+  width: max(24px, 1.25rem);
+  min-width: max(24px, 1.25rem);
+  height: max(24px, 1.25rem);
+  margin: 0;
+  accent-color: var(--action);
+}
+.editor-paper .tiptap li[data-checked="true"] > div > p {
+  text-decoration: line-through;
+}
+.editor-hint {
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  .editor-paper .ProseMirror-gapcursor::after {
+    animation: none;
+  }
+}
+.live-editor .identity-error {
+  margin: 8px;
+}
+@media (max-width: 767px) {
+  .editor-paper {
+    padding: 8px;
+  }
+  .editor-paper .tiptap {
+    padding: 8px;
+    min-height: 240px;
+  }
+}

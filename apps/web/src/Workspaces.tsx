@@ -31,6 +31,7 @@ import { clearInvitation, pendingInvitation } from "./invitation";
 import DocumentsWorkspace from "./DocumentsWorkspace";
 import { prefix, field, useWorkspaceQuery, useActions } from "./workspace-data";
 import "./workspaces.css";
+import { confirmTemporaryNavigation } from "./temporary-content";
 
 const roleNames: Record<WorkspaceRole, string> = {
   owner: "Owner",
@@ -282,8 +283,11 @@ function WorkspaceDashboard({
   path: string;
 }) {
   const [, selected = "", section = "", resourceId = ""] = path.split("/");
+  const documentRoute = section === "documents" && !!resourceId;
   function setSelected(id: string) {
-    location.hash = id ? "#/workspaces/" + id : "#/workspaces";
+    const next = id ? "#/workspaces/" + id : "#/workspaces";
+    if (location.hash === next || confirmTemporaryNavigation())
+      location.hash = next;
   }
   const [create, setCreate] = useState(false);
   const [filter, setFilter] = useState("");
@@ -307,28 +311,40 @@ function WorkspaceDashboard({
       () =>
         api<WorkspaceView>("workspaces", "POST", { account, body: { name } }),
       (space) => {
-        setSelected(space.id);
+        location.hash = "#/workspaces/" + space.id;
         setCreate(false);
       },
       "Workspace created.",
     );
   }
   return (
-    <main className="account-main workspace-main">
+    <main
+      className={
+        "account-main workspace-main" +
+        (documentRoute ? " document-editor-route" : "")
+      }
+    >
       <div className="workspace-title">
         <div>
-          <small className="eyebrow">Team spaces</small>
+          {!documentRoute && <small className="eyebrow">Team spaces</small>}
           <h1>My workspaces</h1>
-          <p>
-            Welcome, {account.displayName}. Choose a workspace to manage your
-            team.
-          </p>
+          {!documentRoute && (
+            <p>
+              Welcome, {account.displayName}. Choose a workspace to manage your
+              team.
+            </p>
+          )}
         </div>
-        <Button className="primary" onClick={() => setCreate(true)}>
+        <Button
+          className="primary"
+          onClick={() => {
+            if (confirmTemporaryNavigation()) setCreate(true);
+          }}
+        >
           <Plus /> New workspace
         </Button>
       </div>
-      {!create && feedback}
+      {!create && !documentRoute && feedback}
       {result.isError ? (
         <section role="alert" className="identity-panel">
           Unable to verify your workspaces.{" "}
@@ -349,7 +365,9 @@ function WorkspaceDashboard({
               <Input
                 label="Filter workspaces"
                 type="search"
-                placeholder="Filter workspaces"
+                placeholder={
+                  documentRoute ? "Filter spaces" : "Filter workspaces"
+                }
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
               />
