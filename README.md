@@ -2,7 +2,7 @@
 
 **An offline-first collaborative workspace for small teams.** A team can plan a release, co-edit a brief, lose connectivity, and return to a shared document without guessing where its changes were saved.
 
-**Phase 5A · local review gate.** The [rich-text editor and CRDT foundation](docs/PHASE_5A.md) builds on [document organization and recovery](docs/PHASE_4.md), [workspace access](docs/PHASE_3.md) and [identity and account safety](docs/PHASE_2.md). Body edits are temporary, in memory only. The [Phase 1 preview](docs/PHASE_1.md) displays synthetic, read-only documents and tasks. Human visual and assistive-technology acceptance is pending. Phase 5B requires explicit approval.
+**Phase 5B · local review gate.** [Temporary network collaboration](docs/PHASE_5B.md) extends the [rich-text editor and CRDT foundation](docs/PHASE_5A.md), [document organization and recovery](docs/PHASE_4.md), [workspace access](docs/PHASE_3.md) and [identity and account safety](docs/PHASE_2.md). Authorized editors share body changes in a temporary server room. Room eviction or server restart can erase content. The [Phase 1 preview](docs/PHASE_1.md) displays synthetic, read-only documents and tasks. Human visual and assistive-technology acceptance is pending. Phase 5C requires explicit approval.
 
 ## Local use
 
@@ -18,7 +18,7 @@ node --version
 node $syncNpm --version
 ```
 
-Check that 4317 and 4318 are free and that 55473 and 55474 are free or belong to the two SyncHarbor containers. This workspace already has credentials, dependencies and volumes. The Phase 5A review uses disposable test databases. The existing persistent databases require the additive fourth migration before the development UI can demonstrate the document workspace and editor. After authorizing that local schema deployment, start the existing resources and run the development server.
+Check that 4317 and 4318 are free and that 55473 and 55474 are free or belong to the two SyncHarbor containers. This workspace already has credentials, dependencies and volumes. The Phase 5B review uses disposable test databases. The existing persistent databases require the additive fourth migration before the development UI can demonstrate the document workspace and editor. After authorizing that local schema deployment, start the existing resources and run the development server.
 
 ```powershell
 docker compose --env-file .env -f infra/compose.yml ps -a
@@ -53,7 +53,7 @@ Use a fresh browser profile on a trusted machine. If 4317 or 4318 is already occ
 4. Switch spaces in both profiles. Inspect the different role controls, change the second account's role, and remove it. Its next authorized read fails even with its existing session. The UI rechecks on focus and polls while online.
 5. Invite the second account again if demonstrating ownership transfer. Confirm the successor and re-enter the current owner's password. The former owner becomes Administrator. The new owner can archive and reopen the space.
 
-Invitations are 24-hour bearer links under the approved design. Share only with the intended person. Email delivery, email-verified recipient binding, document collaboration and offline copies remain deferred.
+Invitations are 24-hour bearer links under the approved design. Share only with the intended person. Email delivery, email-verified recipient binding and offline copies remain deferred.
 
 ### Synthetic document demonstration
 
@@ -61,7 +61,8 @@ Invitations are 24-hour bearer links under the approved design. Share only with 
 2. Create a document in the nested folder. Open its metadata route, rename it and move it to the root using Actions. Reload the route to confirm the same document identifier.
 3. Move the document to Trash, open Trash and restore it. An empty folder can also be archived and restored. A folder with children, including archived children, must retain its hierarchy.
 4. In a second synthetic account, accept a Viewer invitation and inspect the document metadata and navigation. The server rejects Viewer mutations and hides Trash.
-5. Open an active document as Owner, Administrator or Editor. Type synthetic text and use the rich-text toolbar, keyboard shortcuts, link dialog and local undo/redo. The status explains that body changes are temporary. Open a second document or workspace and accept the warning to discard the first draft. A Viewer sees the read-only empty body. Reloading discards temporary text. Metadata continues to persist. See the local Phase 5A gallery at `.review/phase-5a/index.html`.
+5. Open an active document as Owner, Administrator or Editor. Wait for Temporary collaboration active. Invite a second independent account as Editor and open the same document in that profile. Type different synthetic text in both profiles, format it and undo one local edit. Invite a third account as Viewer and verify it receives changes in a read-only editor. Change the second account to Viewer or remove it. The socket rechecks access, and the view refreshes. Open another document to verify independent rooms. Reload while a room is retained to see its temporary state again. Metadata continues to persist. See the local Phase 5B gallery at `.review/phase-5b/index.html`.
+6. To watch the collaboration demonstration without deploying the persistent migration, start only the existing test service and use the local Node setup above. Run `npm run build` followed by `npm run test:browser -- --project=chromium --grep "three authenticated browser contexts" --headed`. The wrapper provisions and removes its own disposable database. Stop the test service when finished.
 
 ### Fresh checkout only
 
@@ -78,7 +79,7 @@ npm run dev
 
 ### Local checks
 
-Keep the existing SyncHarbor test database container available. Leave 4417 and 4418 free for Playwright. The test wrappers migrate disposable databases on the test cluster only and can verify Phase 5A before the persistent Phase 4 schema deployment. Use the local npm CLI above by substituting `node $syncNpm` for `npm` on this machine. The build produces the browser assets scanned by the secret check. To exercise only the editor journey after building, run `npm run test:browser -- --project=chromium --grep "temporary rich text"` with the existing test service running.
+Keep the existing SyncHarbor test database container available. Leave 4417 and 4418 free for Playwright. The test wrappers migrate disposable databases on the test cluster only and can verify Phase 5B before the persistent Phase 4 schema deployment. Use the local npm CLI above by substituting `node $syncNpm` for `npm` on this machine. The build produces the browser assets scanned by the secret check. To exercise only the editor journey after building, run `npm run test:browser -- --project=chromium --grep "temporary rich text"` with the existing test service running.
 
 ```sh
 npm run format:check

@@ -1,5 +1,5 @@
 const lossMessage =
-  "Your temporary document edits will be lost when you leave. Continue?";
+  "Your temporary document edits may be lost when you leave. Continue?";
 
 let dirty = false;
 

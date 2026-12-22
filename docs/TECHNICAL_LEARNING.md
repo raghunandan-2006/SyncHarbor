@@ -1,5 +1,36 @@
 # Technical learning and portfolio evidence
 
+## Phase 5B · network collaboration
+
+Read [the gateway](../apps/api/src/collaboration.ts), [binary framing](../packages/contracts/collaboration.ts), [isolated candidate](../apps/api/src/collaboration-content.ts) and [browser provider](../apps/web/src/collaboration.ts) together with the [protocol](SYNCHRONIZATION.md#phase-5b-temporary-network-protocol). Follow a synthetic edit from keyboard input through the server workspace transaction and its separately authorized recipient delivery.
+
+| Concept | SyncHarbor example and trade-off | Interview question |
+| --- | --- | --- |
+| HTTP vs WebSocket | REST retrieves metadata through requests and responses. A socket starts with an HTTP upgrade and then carries independent bidirectional messages. The gateway uses the same listener. | Why can the server deliver an edit without a new browser HTTP request? |
+| Authentication | `authenticate` checks the opaque cookie digest against PostgreSQL before upgrading, and join binds the verified session ID. | Why does WebSocket authentication at upgrade need later checks? |
+| Cross-site WebSocket hijacking | A third-party page may cause a browser to attach cookies during an upgrade. The gateway requires the configured exact Origin and subprotocol. REST unsafe methods retain CSRF-token checks. | Why is CORS alone insufficient for the socket upgrade? |
+| Live authorization | The session and shared workspace helpers load current grant, scope and document generation under the same locks as REST. | Can a previously admitted editor continue writing after demotion? |
+| Revocation | HTTP mutations trigger revalidation, heartbeat sweeps detect expiry and each protected send takes the database fence. | Which bytes can already have left the server when a revocation commits? |
+| Collaboration room | One map entry per document lineage owns one Y.Doc, one room epoch and a peer set. A maximum room count and idle retention bound state. | How could two asynchronous joins produce competing seeds if they lacked serialization? |
+| Server CRDT replica | The gateway seeds a paragraph once from the authorized logical empty marker and validates an isolated clone before swapping state. | Why is an in-memory room clone useful when Yjs applies updates transactionally? |
+| State vector | A map of Yjs client clocks permits the server to send missing structs. The state message also delivers delete ranges. | Why do equal vectors fail to prove equal document snapshots? |
+| Differential repair | The provider compares its snapshot's delete set and clocks against the received state. A writer supplies a bounded difference if integration created missing cleanup. | How would concurrent formatting create extra deletions? |
+| Causal dependencies | Candidate validation checks pending structs and pending delete ranges. Need base requests an authorized difference, with unresolved bytes retained only in the connection buffer. | How would a deletion arrive before the insertion it references? |
+| Duplicate delivery | Reapplying identical updates produces equal Yjs snapshots, and no new temporary broadcast is necessary. | What additional records would durable idempotency require? |
+| Eventual consistency | After authorized updates and repair settle, independent replicas should have equal supported bodies and Yjs snapshots. | Why can replicas temporarily display different content during concurrent edits? |
+| Transaction origins | The browser applies network state with `remoteOrigin`, while Tiptap's collaboration plugin tracks local origins for undo. | How do origins prevent update echo and preserve local undo? |
+| Event-loop concurrency | JavaScript executes synchronous integration atomically within a callback, but awaits allow another request to progress. DB locks and per-socket queues order conflicting callbacks across sockets. | Where is the race between a permission query and a room mutation? |
+| Per-room serialization | The existing workspace lifecycle fence orders mutation and join across all rooms in that workspace. Independent workspaces can progress separately. | What throughput trade-off comes from this conservative lock granularity? |
+| Heartbeats | The server pings every ten seconds, expects pong and terminates dead peers. Idle room timers release empty rooms after retention. | Why is an open TCP connection insufficient evidence of a live peer? |
+| Exponential backoff and jitter | The provider retries transient failure with an increasing randomized delay, bounded automatic attempts and a manual reconnect. | How does randomness reduce simultaneous reconnect pressure? |
+| Backpressure | The gateway bounds queued frames, queued bytes and buffered egress, then closes overloaded sockets. | Why can a client which stops reading consume memory even when edits are small? |
+| Resource exhaustion | Payload, decoded structs, causal storage, client and room counts, document history and node limits cap work. Candidate cloning adds CPU and memory cost. | Which limits should run before expensive parsing? |
+| Lifecycle and graceful shutdown | Connect, join, active, reconnect and revoked states scope subscriptions. On Nest destruction the gateway terminates connections, destroys rooms and clears the interval. | Which listeners and references must a document switch dispose? |
+| Temporary integration | A valid room update is shared in process memory and lacks a durable receipt. The UI consistently displays temporary and unsaved status. | What changes when the server must survive a lost acknowledgement and restart? |
+| Single-process collaboration | A process-local registry and database workspace fence are sufficient for one backend. Every independent process would otherwise own its own room and delivery stream. | What coordination and persisted sequence mechanisms become necessary with multiple instances? |
+
+Reproduce the network formatting and delayed-dependency case via `npm run test:integration` using the disposable database wrapper. The deterministic formatting schedule uses seed 2, with insert and delete delivery in reversed order before the formatting schedule. Inspect the snapshot equality assertions, and compare them with the 100 model schedules in `tests/unit/editor.test.ts`. The browser exercise demonstrates room retention, read-only delivery and live role change through three separate browser contexts.
+
 ## Phase 5A · rich text and replicated documents
 
 Read [schema and collaboration configuration](../packages/editor/index.ts), [document route integration](../apps/web/src/DocumentsWorkspace.tsx), [editor lifecycle and toolbar](../apps/web/src/DocumentEditor.tsx), [clipboard cleaning](../apps/web/src/editor-paste.ts), and [deterministic experiments](../tests/unit/editor.test.ts).

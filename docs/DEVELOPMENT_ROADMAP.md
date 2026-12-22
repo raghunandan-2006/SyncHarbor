@@ -1,6 +1,6 @@
 # Development roadmap and review gates
 
-**Current stop · [P5A review](PHASE_5A.md).** The user explicitly authorized P5A and the necessary editor dependencies. Earlier human visual acceptance is pending. Wait for separate P5B approval. The approved phase order and exit criteria below are unchanged. Obtain approval for consequential installs, provisioning and publishing. Each phase includes UI, accessibility, errors, security, migrations, tests and documentation.
+**Current stop · [P5B review](PHASE_5B.md).** The user explicitly authorized P5B and its minimal WebSocket dependencies. Earlier human visual acceptance is pending. Wait for separate P5C approval. The approved phase order and exit criteria below are unchanged. Obtain approval for consequential installs, provisioning and publishing. Each phase includes UI, accessibility, errors, security, migrations, tests and documentation.
 
 ## Traceability
 

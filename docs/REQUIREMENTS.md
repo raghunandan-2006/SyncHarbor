@@ -1,6 +1,6 @@
 # Requirements and acceptance baseline
 
-[Phase 5A evidence](PHASE_5A.md) tracks F07 editor and local undo, F13 deterministic in-memory merge and F26 temporary unsaved status. F08, F09 and F14 and the remaining network, durable and integrated portions of F07/F13/F26 are open until later P5 checkpoints. The original acceptance register is unchanged.
+[Phase 5B evidence](PHASE_5B.md) tracks temporary network collaboration within F07, F08, F13, F14 and F26. F09 presence, durable F14 receipts, durable F26 confirmations, restart recovery and integrated Phase 5 acceptance remain open. [Phase 5A evidence](PHASE_5A.md) records the underlying editor and deterministic in-memory schedules. The original acceptance register is unchanged.
 
 [Phase 4 evidence](PHASE_4.md) tracks F06 and F23, including the eight-folder depth limit, document generation fence, reversible archival and the prior design's empty-folder removal rule. Populated document recovery must be verified again when collaborative content exists.
 

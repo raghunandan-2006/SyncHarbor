@@ -11,6 +11,7 @@ import type { Request, Response } from "express";
 import { Database } from "./database.js";
 import { digest, randomToken } from "./password.js";
 import type { Prisma } from "./generated/client.js";
+import type { IncomingMessage } from "node:http";
 
 const local =
   "http://127.0.0.1:" +
@@ -39,13 +40,14 @@ export function setSession(res: Response, raw?: string) {
   if (raw) res.cookie(base, raw, { ...attributes, maxAge: lifetime });
   else res.clearCookie(base, attributes);
 }
-function cookie(req: Request, key: string) {
+function cookie(req: Pick<IncomingMessage, "headers">, key: string) {
   const values =
     req.headers.cookie?.split(/;\s*/).filter((v) => v.startsWith(key + "=")) ??
     [];
   return values.length === 1 ? values[0]!.slice(key.length + 1) : "";
 }
-export const token = (req: Request) => cookie(req, base);
+export const token = (req: Pick<IncomingMessage, "headers">) =>
+  cookie(req, base);
 export const csrfFor = (raw: string) => digest("csrf:" + raw);
 const secret = randomBytes(32);
 const mac = (v: string) => createHmac("sha256", secret).update(v).digest("hex");
@@ -82,22 +84,27 @@ export function active(now = new Date()) {
 }
 export type Principal = { accountId: string; id: string };
 export type AuthRequest = Request & { principal: Principal };
+export async function authenticate(
+  db: Database,
+  req: Pick<IncomingMessage, "headers">,
+) {
+  const raw = token(req);
+  if (!/^[\w-]{43}$/.test(raw)) throw new UnauthorizedException();
+  const session = await db.client.session.findFirst({
+    where: { tokenDigest: digest(raw), ...active() },
+    select: { id: true, accountId: true, csrfDigest: true },
+  });
+  if (!session) throw new UnauthorizedException();
+  return session;
+}
 @Injectable()
 export class SessionGuard implements CanActivate {
   constructor(private db: Database) {}
   async canActivate(context: ExecutionContext) {
     const req = context.switchToHttp().getRequest<AuthRequest>();
     if (req.method !== "GET" || req.headers.origin) requireOrigin(req);
-    const raw = token(req);
-    if (!/^[\w-]{43}$/.test(raw)) throw new UnauthorizedException();
-    const session = await this.db.client.session.findFirst({
-      where: { tokenDigest: digest(raw), ...active() },
-      select: { id: true, accountId: true, csrfDigest: true },
-    });
-    if (
-      !session ||
-      (req.get("X-Session-Id") && req.get("X-Session-Id") !== session.id)
-    )
+    const session = await authenticate(this.db, req);
+    if (req.get("X-Session-Id") && req.get("X-Session-Id") !== session.id)
       throw new UnauthorizedException();
     if (
       req.method !== "GET" &&
@@ -111,6 +118,18 @@ export class SessionGuard implements CanActivate {
 // Serialize identity commands per account, then check authorization again under the lock.
 export async function lock(tx: Prisma.TransactionClient, account: string) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${account},0))`;
+}
+export async function verifySession(
+  tx: Prisma.TransactionClient,
+  p: Principal,
+) {
+  await lock(tx, p.accountId);
+  const session = await tx.session.findFirst({
+    where: { ...p, ...active() },
+    select: { expiresAt: true, activeAt: true },
+  });
+  if (!session) throw new UnauthorizedException();
+  return session;
 }
 export async function authorize(tx: Prisma.TransactionClient, p: Principal) {
   await lock(tx, p.accountId);

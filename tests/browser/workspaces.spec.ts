@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, firefox, webkit, type Page } from "@playwright/test";
 import { randomBytes, randomUUID } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import type { Editor } from "@tiptap/core";
@@ -78,7 +78,7 @@ test("temporary rich text, safe paste, undo, responsive toolbar and scoped edito
   async function screen(name: string) {
     if (test.info().project.name === "chromium")
       await page.screenshot({
-        path: `.review/phase-5a/${name}.png`,
+        path: `.review/phase-5b/${name}.png`,
         fullPage: true,
       });
   }
@@ -358,7 +358,7 @@ test("temporary rich text, safe paste, undo, responsive toolbar and scoped edito
   }
   timings.sort((a, b) => a - b);
   console.log(
-    `editor local ${test.info().project.name}: ${size} bytes, ${timings.length} samples, median ${((timings[9]! + timings[10]!) / 2).toFixed(1)} ms, p95 ${timings[18]!.toFixed(1)} ms`,
+    `editor local ${test.info().project.name}: ${size} bytes, ${timings.length} samples, median ${((timings[9]! + timings[10]!) / 2).toFixed(1)} ms, p95 ${timings[18]!.toFixed(1)} ms, max ${timings[19]!.toFixed(1)} ms`,
   );
   // Cancel a navigation warning before explicitly discarding the temporary body.
   page.once("dialog", (dialog) => dialog.dismiss());
@@ -377,7 +377,7 @@ test("temporary rich text, safe paste, undo, responsive toolbar and scoped edito
     await page.goto(firstRoute);
     await expect(editor).toBeEditable();
     await disposed();
-    await expect(editor).toHaveText("");
+    await expect(editor).toContainText("Synthetic launch planning");
     await expect(format("Undo")).toBeDisabled();
     await observeDisposal();
     await page.goto(secondRoute);
@@ -405,13 +405,24 @@ test("temporary rich text, safe paste, undo, responsive toolbar and scoped edito
   await expect(editor).not.toContainText("Only in the second document");
   await screen("independent-document");
   await editor.fill("Temporary reload sample");
+  // Prove the room actually received the edit before reloading. Sending is
+  // asynchronous and the temporary status does not promise delivery.
+  const observer = await page.context().newPage();
+  try {
+    await observer.goto(page.url());
+    await expect(
+      observer.getByRole("textbox", { name: "Document content" }),
+    ).toHaveText("Temporary reload sample");
+  } finally {
+    await observer.close();
+  }
   const acceptUnload = (dialog: import("@playwright/test").Dialog) =>
     void dialog.accept();
   page.on("dialog", acceptUnload);
   await page.reload();
   page.off("dialog", acceptUnload);
   await expect(editor).toBeEditable();
-  await expect(editor).toHaveText("");
+  await expect(editor).toHaveText("Temporary reload sample");
   await expect(format("Undo")).toBeDisabled();
   expect(externalRequests).toBe(0);
   const archivedRoute = page.url();
@@ -433,6 +444,10 @@ test("temporary rich text, safe paste, undo, responsive toolbar and scoped edito
     .getByRole("button", { name: "Move to Trash" })
     .click();
   await disposed();
+  await expect(
+    page.getByText("Moved to Trash.", { exact: true }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/\/documents$/);
   await page.goto(archivedRoute);
   await expect(
     page
@@ -450,6 +465,222 @@ test("temporary rich text, safe paste, undo, responsive toolbar and scoped edito
   await expect(editor).toHaveText("");
   await expect(format("Undo")).toBeDisabled();
   expect(page.url()).toBe(archivedRoute);
+});
+
+test("three authenticated browser contexts collaborate, reconnect and respect live role changes", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(120000);
+  await account(page, "Network Owner");
+  await page.getByRole("link", { name: "My workspaces" }).click();
+  await create(page, "Collaboration Studio");
+  const mixed = test.info().project.name === "chromium";
+  const writerBrowser = mixed ? await firefox.launch() : browser;
+  const viewerBrowser = mixed ? await webkit.launch() : browser;
+  const writerContext = await writerBrowser.newContext();
+  const viewerContext = await viewerBrowser.newContext();
+  try {
+    const writer = await writerContext.newPage(),
+      viewer = await viewerContext.newPage();
+    await account(writer, "Network Editor");
+    await account(viewer, "Network Viewer");
+    async function invite(target: Page, role: "editor" | "viewer") {
+      await page.getByLabel("Invited role").selectOption(role);
+      await page.getByRole("button", { name: "Create invitation" }).click();
+      await page.getByRole("button", { name: "Reveal link" }).click();
+      const link = await page.getByLabel("Invitation link").inputValue();
+      await page.getByRole("button", { name: "Done", exact: true }).click();
+      await target.evaluate((value) => {
+        location.href = value;
+      }, link);
+      await target.getByRole("button", { name: "Accept invitation" }).click();
+      await target
+        .getByRole("button", {
+          name: new RegExp(`Collaboration Studio ${role}`, "i"),
+        })
+        .click();
+    }
+    await invite(writer, "editor");
+    await invite(viewer, "viewer");
+    await page.getByRole("link", { name: "Documents", exact: true }).click();
+    await page.getByRole("button", { name: "New document" }).click();
+    await page
+      .getByRole("dialog")
+      .getByLabel("Name", { exact: true })
+      .fill("Shared rehearsal");
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Create", exact: true })
+      .click();
+    const body = (p: Page) =>
+      p.getByRole("textbox", { name: "Document content" });
+    await expect(body(page)).toBeEditable();
+    await body(page).fill("Shared launch plan");
+    // Route the actual network socket, retaining a handle for a transient disconnect.
+    let disconnect: (() => void) | undefined;
+    let connections = 0;
+    await writer.routeWebSocket("**/api/v1/collaboration", (route) => {
+      connections++;
+      const server = route.connectToServer();
+      disconnect = () => {
+        route.close();
+        server.close();
+      };
+    });
+    await writer.goto(page.url());
+    await viewer.goto(page.url());
+    await expect(body(writer)).toHaveText("Shared launch plan");
+    await expect(body(viewer)).toHaveText("Shared launch plan");
+    await expect(body(viewer)).toHaveAttribute("contenteditable", "false");
+    await Promise.all([
+      body(page).press("Control+End"),
+      body(writer).press("Control+End"),
+    ]);
+    const start = performance.now();
+    await Promise.all([
+      page.keyboard.insertText(" owner"),
+      writer.keyboard.insertText(" editor"),
+    ]);
+    await expect(body(page)).toContainText("editor");
+    await expect(body(writer)).toContainText("owner");
+    const merged = await body(page).innerText();
+    await expect(body(writer)).toHaveText(merged);
+    await expect(body(viewer)).toHaveText(merged);
+    console.log(
+      `collaboration browser ${test.info().project.name}: concurrent three-replica propagation ${(performance.now() - start).toFixed(1)} ms`,
+    );
+    const toolbar = writer.getByRole("toolbar", {
+      name: "Document formatting",
+    });
+    await toolbar.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(body(page)).toContainText("owner");
+    await expect(body(page)).not.toContainText("editor");
+    await expect(body(viewer)).not.toContainText("editor");
+    await toolbar.getByRole("button", { name: "Redo", exact: true }).click();
+    await expect(body(page)).toHaveText(merged);
+    await expect(body(viewer)).toHaveText(merged);
+    await expect(
+      page.getByText("Temporary collaboration active", { exact: true }),
+    ).toBeVisible();
+    await expect(viewer.getByText("Read only", { exact: true })).toBeVisible();
+    await audit(page);
+    await audit(viewer);
+    if (test.info().project.name === "chromium") {
+      await page.screenshot({
+        path: ".review/phase-5b/owner-network.png",
+        fullPage: true,
+      });
+      await writer
+        .getByRole("combobox", { name: "Theme" })
+        .selectOption("dark");
+      await writer.screenshot({
+        path: ".review/phase-5b/editor-network.png",
+        fullPage: true,
+      });
+      await viewer.setViewportSize({ width: 390, height: 844 });
+      await viewer.screenshot({
+        path: ".review/phase-5b/viewer-network-mobile.png",
+        fullPage: true,
+      });
+    }
+    disconnect?.();
+    await expect.poll(() => connections, { timeout: 15000 }).toBeGreaterThan(1);
+    await expect(body(writer)).toBeEditable({ timeout: 15000 });
+    await expect(body(writer)).toHaveText(merged);
+    const samples: number[] = [];
+    const visibleSamples: number[] = [];
+    await body(page).press("Control+End");
+    for (let sample = 1; sample <= 10; sample++) {
+      const expected = merged + "x".repeat(sample);
+      await page.evaluate(() => {
+        const measured = window as Window & { remoteInputTime?: number };
+        document.querySelector(".tiptap")!.addEventListener(
+          "beforeinput",
+          () => {
+            measured.remoteInputTime =
+              performance.timeOrigin + performance.now();
+          },
+          { once: true },
+        );
+      });
+      await body(viewer).evaluate((element, value) => {
+        const measured = window as Window & {
+          remoteVisibleTime?: Promise<number>;
+        };
+        measured.remoteVisibleTime = new Promise<number>((resolve, reject) => {
+          const timeout = setTimeout(() => {
+            observer.disconnect();
+            reject(Error("remote render timeout"));
+          }, 5000);
+          const observer = new MutationObserver(() => {
+            if (element.textContent !== value) return;
+            observer.disconnect();
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => {
+                clearTimeout(timeout);
+                resolve(performance.timeOrigin + performance.now());
+              }),
+            );
+          });
+          observer.observe(element, {
+            childList: true,
+            characterData: true,
+            subtree: true,
+          });
+        });
+      }, expected);
+      const start = performance.now();
+      await page.keyboard.insertText("x");
+      await expect(body(viewer)).toHaveText(expected);
+      samples.push(performance.now() - start);
+      const input = await page.evaluate(
+        () =>
+          (window as Window & { remoteInputTime?: number }).remoteInputTime!,
+      );
+      const visible = await viewer.evaluate(
+        () =>
+          (window as Window & { remoteVisibleTime?: Promise<number> })
+            .remoteVisibleTime!,
+      );
+      visibleSamples.push(visible - input);
+    }
+    samples.sort((a, b) => a - b);
+    visibleSamples.sort((a, b) => a - b);
+    console.log(
+      `collaboration browser ${test.info().project.name}: remote visible n=${samples.length} median=${((samples[4]! + samples[5]!) / 2).toFixed(1)} ms p95=${samples[9]!.toFixed(1)} ms max=${samples[9]!.toFixed(1)} ms failures=0`,
+    );
+    console.log(
+      `collaboration browser ${test.info().project.name}: input event to remote paint n=${visibleSamples.length} median=${((visibleSamples[4]! + visibleSamples[5]!) / 2).toFixed(1)} ms p95=${visibleSamples[9]!.toFixed(1)} ms max=${visibleSamples[9]!.toFixed(1)} ms failures=0`,
+    );
+    await body(page).press("Control+End");
+    await page.keyboard.insertText(" again");
+    await expect(body(writer)).toContainText("again");
+    page.once("dialog", (dialog) => dialog.accept());
+    await page
+      .getByRole("link", { name: "Team settings", exact: true })
+      .click();
+    const roleForm = page.locator("form").filter({
+      has: page.getByRole("combobox", { name: "Role for Network Editor" }),
+    });
+    await roleForm.getByRole("combobox").selectOption("viewer");
+    await roleForm
+      .getByRole("button", { name: "Change role", exact: true })
+      .click();
+    await page.getByRole("button", { name: "Confirm", exact: true }).click();
+    await expect(body(writer)).not.toBeEditable({ timeout: 18000 });
+    await expect(
+      writer.getByRole("button", { name: /Collaboration Studio Viewer/ }),
+    ).toBeVisible({ timeout: 18000 });
+    await expect(body(writer)).toHaveAttribute("contenteditable", "false");
+  } finally {
+    await writerContext.close();
+    await viewerContext.close();
+    if (mixed) {
+      await writerBrowser.close();
+      await viewerBrowser.close();
+    }
+  }
 });
 
 test("persistent document workspace, hierarchy, metadata and Trash across themes and widths", async ({
@@ -491,8 +722,12 @@ test("persistent document workspace, hierarchy, metadata and Trash across themes
         "Enter a name of 1–64 characters.",
       );
     }
-    await dialog.getByLabel("Name", { exact: true }).fill(name);
-    await dialog.getByRole("button", { name: "Create", exact: true }).click();
+    const nameInput = dialog.getByLabel("Name", { exact: true });
+    await nameInput.fill(name);
+    await expect(nameInput).toHaveJSProperty("validationMessage", "");
+    if (name === "Planning") await nameInput.press("Enter");
+    else
+      await dialog.getByRole("button", { name: "Create", exact: true }).click();
     await expect(dialog).toHaveCount(0);
   }
   await make("folder", "Planning");
@@ -915,11 +1150,11 @@ test("real workspace onboarding, switch, invite and revoke in separate browser c
       guest.getByRole("toolbar", { name: "Document formatting" }),
     ).toHaveCount(0);
     await expect(
-      guest.getByText("No shared document content has been persisted yet."),
+      guest.getByText("Temporary collaboration active", { exact: true }),
     ).toBeVisible();
     if (test.info().project.name === "chromium")
       await guest.screenshot({
-        path: ".review/phase-5a/viewer.png",
+        path: ".review/phase-5b/viewer.png",
         fullPage: true,
       });
     await expect(

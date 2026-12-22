@@ -1,6 +1,10 @@
 # Authorization · deny by default
 
-## Phase 5A editor access
+## Phase 5B collaboration access
+
+The [shared workspace access helpers](../apps/api/src/workspace-access.ts) and [session verifier](../apps/api/src/security.ts) enforce the existing account-then-workspace lock order for socket joins, update and repair messages, state-vector responses and each protected delivery. Scope includes the verified cookie's session ID, active grant revision, workspace, resource, current generation, schema and lifecycle. A viewer can join and request a difference. A repair frame carrying Yjs updates requires edit permission. Role or grant changes close the old subscription, including removal followed by rejoining. Successful unsafe HTTP commands prompt a revalidation sweep, and a ten-second heartbeat checks idle subscriptions and expiry. Each protected operation independently enforces the revocation boundary under the database locks. Previously queued bytes may still arrive.
+
+## Phase 5A editor access · historical
 
 The existing protected resource detail and tree requests gate the temporary editor. Owner, Administrator and Editor see editing controls, while Viewer sees a read-only body. Active session, current grant revision and resource generation partition the editor lifetime. Failed verification, archive and revocation remove the view and release its replica. Cross-tab invalidation, focus refresh and online polling retain the existing access behavior. P5B must reuse the server action policy and lifecycle fence at each join, mutation and delivery, independently of frontend affordances.
 

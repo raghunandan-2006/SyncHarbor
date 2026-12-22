@@ -7,6 +7,10 @@ const server = {
   port: testing ? 4417 : 4317,
   strictPort: true,
   proxy: {
+    "/api/v1/collaboration": {
+      target: testing ? "ws://127.0.0.1:4418" : "ws://127.0.0.1:4318",
+      ws: true,
+    },
     "/api/v1/": testing ? "http://127.0.0.1:4418" : "http://127.0.0.1:4318",
   },
 };

@@ -1,5 +1,7 @@
 # API and event design
 
+Phase 5B adds an authenticated WebSocket upgrade at `/api/v1/collaboration` on the existing API listener, using exact Origin validation, the existing session cookie and subprotocol `syncharbor.collaboration.v1`. A socket accepts one document join and bounded binary frames. See the [versioned protocol table](SYNCHRONIZATION.md#phase-5b-temporary-network-protocol) for direction, payloads and close codes. Temporary state delivery carries no durable operation receipt or committed watermark.
+
 Phase 5A keeps the P4 resource API intact. The editor uses the returned document generation and the current grant revision to scope a disposable in-memory body. Resource metadata continues to omit content, and PATCH rejects additional body fields. Binary join and update contracts remain future P5 checkpoints.
 
 ## Implemented resource contract · P4

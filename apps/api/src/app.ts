@@ -23,6 +23,7 @@ import { Database } from "./database.js";
 import { IdentityController } from "./identity.js";
 import { WorkspaceController } from "./workspaces.js";
 import { SessionGuard, Throttle, origin } from "./security.js";
+import { Collaboration } from "./collaboration.js";
 class ProbeQuery {
   @IsOptional() @Equals("json") format?: string;
 }
@@ -103,17 +104,19 @@ class SafeErrors implements ExceptionFilter {
 }
 @Module({
   controllers: [HealthController, IdentityController, WorkspaceController],
-  providers: [Database, SessionGuard, Throttle],
+  providers: [Database, SessionGuard, Throttle, Collaboration],
 })
 export class AppModule {}
 
 export function configure(app: INestApplication) {
+  const collaboration = app.get(Collaboration);
+  collaboration.attach(app.getHttpServer());
   app.setGlobalPrefix("api/v1");
   app.use((req: Request, res: Response, next: NextFunction) => {
     const requestId = randomUUID();
     res.set({ "X-Request-Id": requestId, "Cache-Control": "no-store" });
     // Log only server-owned identifiers and bounded metadata. URLs can contain secrets.
-    res.once("finish", () =>
+    res.once("finish", () => {
       console.info(
         JSON.stringify({
           event: "http",
@@ -121,8 +124,10 @@ export function configure(app: INestApplication) {
           status: res.statusCode,
           method: req.method,
         }),
-      ),
-    );
+      );
+      if (req.method !== "GET" && res.statusCode < 400)
+        collaboration.invalidate();
+    });
     next();
   });
   app.use(

@@ -3,6 +3,9 @@
   "private": true,
   "type": "module",
   "exports": {
-    "types": "./index.ts"
+    ".": {
+      "types": "./index.ts"
+    },
+    "./collaboration": "./collaboration.ts"
   }
 }

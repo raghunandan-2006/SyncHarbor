@@ -1,6 +1,10 @@
 # Product design · the working harbor
 
-## Phase 5A document editor
+## Phase 5B document collaboration
+
+The authorized document route mounts a single [provider and editor](../apps/web/src/DocumentEditor.tsx) after receiving the initial server seed or existing room state. The provider has explicit connection and synchronization states, and the editor is writable only during active temporary collaboration with a writer grant. Viewers receive the same authorized content in a read-only view. During socket loss, editing pauses and the current in-memory body remains visible while reconnecting to the same room epoch. A confirmed access loss removes the editor. Temporary state loss or unavailability freezes the current draft and explains the risk. The status warns of room eviction or server restart, and the existing navigation warning protects local temporary input. Save indicators remain reserved for later persistence checkpoints. The existing toolbar, keyboard and themes continue to apply.
+
+## Phase 5A document editor · historical
 
 The real workspace route retains breadcrumbs, title, created and modified metadata, and document actions. The [rich-text editor](../apps/web/src/DocumentEditor.tsx) adds a wrapping named formatting toolbar, pressed/disabled states, Arrow/Home/End navigation, keyboard shortcuts, link dialog and readable body width. It uses the existing light/dark colors and visible focus. Viewers receive a labeled read-only surface. Loading and initialization errors have explicit feedback. Temporary-content status is visible above the body, changes to Unsaved after first edit, and warns that leaving, reloading or losing access discards edits. No presence or save confirmation is implied. The screenshots and browser evidence are recorded in [Phase 5A](PHASE_5A.md).
 

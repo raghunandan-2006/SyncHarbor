@@ -1,11 +1,14 @@
 import { Extension, getSchema, type Editor } from "@tiptap/core";
-import { yUndoPluginKey } from "@tiptap/y-tiptap";
+import {
+  yUndoPluginKey,
+  yXmlFragmentToProseMirrorRootNode,
+} from "@tiptap/y-tiptap";
 import StarterKit from "@tiptap/starter-kit";
 import Collaboration from "@tiptap/extension-collaboration";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { Plugin } from "@tiptap/pm/state";
 import type { Node } from "@tiptap/pm/model";
-import type { Doc } from "yjs";
+import { XmlElement, XmlText, type Doc } from "yjs";
 
 export const bodyField = "body";
 export const schemaVersion = 1;
@@ -115,6 +118,66 @@ export function validBody(doc: Node): boolean {
   try {
     doc.check();
     return true;
+  } catch {
+    return false;
+  }
+}
+
+let validationSchema: ReturnType<typeof bodySchema> | undefined;
+// Inspect the original XML before conversion, which can normalize attributes.
+export function validReplica(doc: Doc): boolean {
+  const schema = (validationSchema ??= bodySchema());
+  const fragment = doc.getXmlFragment(bodyField);
+  if (doc.share.size !== 1 || !doc.share.has(bodyField) || fragment._map.size)
+    return false;
+  let count = 0;
+  function visit(value: unknown, depth: number): boolean {
+    if (++count > bodyLimits.nodes * 2 || depth > bodyLimits.depth)
+      return false;
+    if (value instanceof XmlText) {
+      if (value._map.size) return false;
+      return value
+        .toDelta()
+        .every(
+          (part: {
+            insert?: unknown;
+            attributes?: Record<string, unknown>;
+          }) => {
+            if (typeof part.insert !== "string") return false;
+            return Object.entries(part.attributes ?? {}).every(
+              ([key, attrs]) => {
+                const mark = schema.marks[key.split("--")[0]!];
+                return (
+                  !!mark &&
+                  !!attrs &&
+                  typeof attrs === "object" &&
+                  !Array.isArray(attrs) &&
+                  Object.keys(attrs).every((attr) =>
+                    Object.hasOwn(mark.spec.attrs ?? {}, attr),
+                  )
+                );
+              },
+            );
+          },
+        );
+    }
+    if (!(value instanceof XmlElement)) return false;
+    const node = schema.nodes[value.nodeName];
+    if (!node || value.nodeName === "doc" || value.nodeName === "text")
+      return false;
+    if (
+      ![...value._map.keys()].every((key) =>
+        Object.hasOwn(node.spec.attrs ?? {}, key),
+      )
+    )
+      return false;
+    return value.toArray().every((child) => visit(child, depth + 1));
+  }
+  try {
+    return (
+      fragment.toArray().every((child) => visit(child, 1)) &&
+      validBody(yXmlFragmentToProseMirrorRootNode(fragment, schema))
+    );
   } catch {
     return false;
   }

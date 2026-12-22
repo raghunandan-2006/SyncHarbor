@@ -1,5 +1,6 @@
 import { beforeAll, afterAll, test, expect, vi } from "vitest";
 import { randomBytes, randomUUID } from "node:crypto";
+import type { Duplex } from "node:stream";
 import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
 import pg from "pg";
@@ -14,13 +15,29 @@ import type {
 } from "@syncharbor/contracts";
 import { createApp } from "../../apps/api/dist/app.js";
 import { databaseConfig } from "../../apps/api/dist/database.js";
+import { Collaboration } from "../../apps/api/dist/collaboration.js";
 import { digest } from "../../apps/api/dist/password.js";
 import { schemaVersion } from "@syncharbor/editor";
+import { WebSocket } from "ws";
+import * as Y from "yjs";
+import {
+  collaborationProtocol,
+  frame,
+  jsonFrame,
+  message,
+  parseFrame,
+  parseState,
+  parseJson,
+  limits,
+  type Joined,
+  type Join,
+} from "@syncharbor/contracts/collaboration";
 
 let app: INestApplication,
   base: string,
   runtime: pg.Client,
   migration: pg.Client;
+let appClosed = false;
 const logs: string[] = [];
 const origin = "http://127.0.0.1:4317";
 class Actor {
@@ -29,6 +46,18 @@ class Actor {
   account!: AccountView;
   private cookies = new Map<string, string>();
   private csrf = "";
+  socket(site = origin, authenticated = true) {
+    return new WebSocket(
+      base.replace(/^http/, "ws") + "collaboration",
+      collaborationProtocol,
+      {
+        origin: site,
+        ...(authenticated
+          ? { headers: { cookie: [...this.cookies.values()].join("; ") } }
+          : {}),
+      },
+    );
+  }
   async request(path: string, method = "GET", body?: object) {
     const result = await fetch(base + path, {
       method,
@@ -54,6 +83,10 @@ class Actor {
       (await this.request("auth/register", "POST", { ...data, displayName }))
         .status,
     ).toBe(201);
+    await this.signIn();
+  }
+  async signIn() {
+    const data = { email: this.email, password: this.password };
     this.csrf = (await (await this.request("auth/csrf")).json()).csrf;
     expect((await this.request("auth/login", "POST", data)).status).toBe(204);
     this.account = await this.json<AccountView>("me");
@@ -145,7 +178,7 @@ beforeAll(async () => {
 }, 30000);
 
 afterAll(async () => {
-  await app?.close();
+  if (!appClosed) await app?.close();
   await runtime?.end();
   await migration?.end();
   vi.restoreAllMocks();
@@ -1579,3 +1612,740 @@ test("editor metadata is generation-scoped and has no REST body write path", asy
     })),
   );
 });
+
+class Replica {
+  readonly doc = new Y.Doc();
+  readonly socket: WebSocket;
+  readonly closed: Promise<number>;
+  readonly opened: Promise<void>;
+  joined: Joined | undefined;
+  vector: Uint8Array | undefined;
+  states = 0;
+  needs = 0;
+  constructor(actor: Actor) {
+    this.doc.getXmlFragment("body");
+    this.socket = actor.socket();
+    this.opened = new Promise((resolve, reject) => {
+      this.socket.once("open", resolve);
+      this.socket.once("error", reject);
+    });
+    this.closed = new Promise((resolve) => this.socket.once("close", resolve));
+    this.socket.on("message", (bytes: Buffer) => {
+      const { type, payload } = parseFrame(bytes);
+      if (type === message.joined) this.joined = parseJson(payload) as Joined;
+      if (type === message.state) {
+        const { vector, update } = parseState(payload);
+        this.vector = vector;
+        Y.applyUpdate(this.doc, update, "network");
+        this.states++;
+      }
+      if (type === message.needBase) {
+        this.vector = payload;
+        this.needs++;
+      }
+    });
+  }
+  async join(scope: Join) {
+    await this.opened;
+    this.socket.send(jsonFrame(message.join, scope));
+    await vi.waitFor(() => expect(this.states).toBeGreaterThan(0), {
+      timeout: 5000,
+    });
+  }
+  nextState() {
+    return new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        this.socket.off("message", listener);
+        reject(Error("state timeout"));
+      }, 5000);
+      const listener = (data: Buffer) => {
+        if (parseFrame(data).type !== message.state) return;
+        clearTimeout(timeout);
+        this.socket.off("message", listener);
+        resolve();
+      };
+      this.socket.on("message", listener);
+    });
+  }
+  edit(change: () => void) {
+    const vector = Y.encodeStateVector(this.doc);
+    change();
+    return Y.encodeStateAsUpdate(this.doc, vector);
+  }
+  send(update: Uint8Array, type: number = message.update) {
+    this.socket.send(frame(type, update));
+  }
+  get paragraph() {
+    return this.doc.getXmlFragment("body").get(0) as Y.XmlElement;
+  }
+  get text() {
+    return this.paragraph.get(0) as Y.XmlText;
+  }
+  dispose() {
+    this.socket.terminate();
+    this.doc.destroy();
+  }
+}
+function scope(actor: Actor, space: WorkspaceView, doc: ResourceView): Join {
+  return {
+    workspaceId: space.id,
+    documentId: doc.id,
+    generation: doc.generation!,
+    grantRevision: space.grantRevision,
+    sessionId: actor.account.sessionId,
+    epoch: null,
+  };
+}
+async function collaborationFixture() {
+  const space = await owner.create("Network rehearsal");
+  const editorSpace = await join(owner, space, editor, "editor");
+  const viewerSpace = await join(owner, space, viewer, "viewer");
+  const doc = await createItem(owner, space, "documents", "Network draft");
+  return { space, editorSpace, viewerSpace, doc };
+}
+async function deniedHandshake(socket: WebSocket, status: number) {
+  await new Promise<void>((resolve, reject) => {
+    socket.once("unexpected-response", (_request, response) => {
+      response.resume();
+      try {
+        expect(response.statusCode).toBe(status);
+        resolve();
+      } catch (error) {
+        reject(error);
+      }
+    });
+    socket.once("open", () => {
+      socket.terminate();
+      reject(Error("unexpected upgrade"));
+    });
+    socket.on("error", () => {});
+  });
+  socket.terminate();
+}
+
+test("WebSocket handshake rejects missing session and foreign origin", async () => {
+  await deniedHandshake(owner.socket(origin, false), 401);
+  await deniedHandshake(owner.socket("https://example.invalid"), 403);
+  const socket = owner.socket();
+  await new Promise<void>((resolve, reject) => {
+    socket.once("open", resolve);
+    socket.once("error", reject);
+  });
+  socket.terminate();
+});
+
+test("simultaneous room joins, three independent replicas, reorder, duplicates and formatting repair", async () => {
+  const { space, editorSpace, viewerSpace, doc } = await collaborationFixture();
+  const a = new Replica(owner),
+    b = new Replica(editor),
+    c = new Replica(viewer);
+  try {
+    const start = performance.now();
+    await Promise.all([
+      a.join(scope(owner, space, doc)),
+      b.join(scope(editor, editorSpace, doc)),
+      c.join(scope(viewer, viewerSpace, doc)),
+    ]);
+    process.stdout.write(
+      `collaboration three concurrent handshakes and joins: ${(performance.now() - start).toFixed(1)} ms\n`,
+    );
+    expect(a.joined?.epoch).toBe(b.joined?.epoch);
+    expect(c.joined?.epoch).toBe(a.joined?.epoch);
+    expect(c.joined?.writable).toBe(false);
+    expect(a.doc.getXmlFragment("body").length).toBe(1);
+    a.send(
+      a.edit(() => {
+        const node = new Y.XmlText();
+        node.insert(0, "A collaborative synthetic paragraph");
+        a.paragraph.insert(0, [node]);
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(b.text.toString()).toBe("A collaborative synthetic paragraph"),
+    );
+    const predecessor = a.edit(() => a.text.insert(0, "xyz"));
+    const successor = a.edit(() => a.text.delete(1, 1));
+    a.send(successor);
+    await vi.waitFor(() => expect(a.needs).toBeGreaterThan(0));
+    a.send(predecessor);
+    await vi.waitFor(() =>
+      expect(b.text.toString()).toBe("xzA collaborative synthetic paragraph"),
+    );
+    const updates: Uint8Array[] = [];
+    let random = 2;
+    const pick = (max: number) => {
+      random = (Math.imul(random, 1664525) + 1013904223) >>> 0;
+      return random % max;
+    };
+    for (const peer of [a, b])
+      for (let step = 0; step < 10; step++) {
+        updates.push(
+          peer.edit(() => {
+            const position = pick(peer.text.length || 1),
+              operation = pick(3);
+            if (operation === 0 || !peer.text.length)
+              peer.text.insert(position, "x");
+            else if (operation === 1) peer.text.delete(position, 1);
+            else peer.text.format(position, 1, { bold: {} });
+          }),
+        );
+      }
+    // Reordered causal edits above were retained until their base arrived.
+    a.send(Y.mergeUpdates(updates));
+    b.send(Y.mergeUpdates(updates));
+    a.send(updates[0]!);
+    const expected = new Y.Doc();
+    Y.applyUpdate(expected, Y.encodeStateAsUpdate(a.doc));
+    Y.applyUpdate(expected, Y.mergeUpdates(updates));
+    const elapsed = performance.now();
+    for (let round = 0; round < 5; round++) {
+      await vi.waitFor(
+        () =>
+          expect(c.doc.getXmlFragment("body").toString()).toBe(
+            expected.getXmlFragment("body").toString(),
+          ),
+        { timeout: 5000 },
+      );
+      for (const peer of [a, b])
+        peer.send(Y.encodeStateAsUpdate(peer.doc, peer.vector), message.repair);
+      await vi
+        .waitFor(
+          () =>
+            expect(
+              Y.equalSnapshots(Y.snapshot(a.doc), Y.snapshot(b.doc)) &&
+                Y.equalSnapshots(Y.snapshot(a.doc), Y.snapshot(c.doc)),
+            ).toBe(true),
+          { timeout: 1000 },
+        )
+        .catch(() => {});
+      if (
+        Y.equalSnapshots(Y.snapshot(a.doc), Y.snapshot(b.doc)) &&
+        Y.equalSnapshots(Y.snapshot(a.doc), Y.snapshot(c.doc))
+      )
+        break;
+    }
+    expect(Y.equalSnapshots(Y.snapshot(a.doc), Y.snapshot(b.doc))).toBe(true);
+    expect(Y.equalSnapshots(Y.snapshot(a.doc), Y.snapshot(c.doc))).toBe(true);
+    process.stdout.write(
+      `collaboration formatting repair n=1 duration=${(performance.now() - elapsed).toFixed(1)} ms failures=0\n`,
+    );
+    expected.destroy();
+    const epoch = a.joined!.epoch;
+    const returning = new Replica(owner);
+    try {
+      await returning.join({ ...scope(owner, space, doc), epoch });
+      expect(
+        Y.equalSnapshots(Y.snapshot(returning.doc), Y.snapshot(c.doc)),
+      ).toBe(true);
+    } finally {
+      returning.dispose();
+    }
+    c.send(
+      c.edit(() => c.text.insert(0, "FORBIDDEN")),
+      message.repair,
+    );
+    expect(await c.closed).toBe(4403);
+    expect(a.text.toString()).not.toContain("FORBIDDEN");
+  } finally {
+    for (const peer of [a, b, c]) peer.dispose();
+  }
+}, 30000);
+
+test("forged scope, obsolete generation, malformed frames and rejected update isolation", async () => {
+  const { space, editorSpace, doc } = await collaborationFixture();
+  for (const [actor, requested] of [
+    [outsider, scope(outsider, space, doc)],
+    [editor, { ...scope(editor, editorSpace, doc), generation: 2 }],
+    [owner, { ...scope(owner, space, doc), workspaceId: foreign.id }],
+  ] as const) {
+    const peer = new Replica(actor);
+    try {
+      await peer.opened;
+      peer.socket.send(jsonFrame(message.join, requested));
+      expect(await peer.closed).toBe(4403);
+      expect(peer.states).toBe(0);
+    } finally {
+      peer.dispose();
+    }
+  }
+  const healthy = new Replica(owner);
+  try {
+    await healthy.join(scope(owner, space, doc));
+    for (const attack of [
+      "root",
+      "root-map",
+      "node",
+      "attribute",
+      "link",
+      "nesting",
+      "large-body",
+      "trailing",
+      "malformed",
+      "oversize",
+    ] as const) {
+      const peer = new Replica(editor);
+      try {
+        await peer.join(scope(editor, editorSpace, doc));
+        if (attack === "malformed")
+          peer.socket.send(new Uint8Array([99, 6, 1]));
+        else if (attack === "oversize")
+          peer.socket.send(new Uint8Array(limits.frame + 1));
+        else if (attack === "trailing") peer.send(new Uint8Array([0, 0, 99]));
+        else if (attack === "root-map") {
+          const incompatible = new Y.Doc();
+          incompatible.getMap("body").set("hidden", true);
+          peer.send(Y.encodeStateAsUpdate(incompatible));
+          incompatible.destroy();
+        } else
+          peer.send(
+            peer.edit(() => {
+              if (attack === "root") peer.doc.getMap("extra").set("x", true);
+              if (attack === "node")
+                peer.doc
+                  .getXmlFragment("body")
+                  .insert(0, [new Y.XmlElement("image")]);
+              if (attack === "attribute")
+                peer.paragraph.setAttribute("unexpected", "value");
+              if (attack === "link") {
+                const t = new Y.XmlText();
+                t.insert(0, "unsafe", {
+                  link: { href: "javascript:alert(1)" },
+                });
+                peer.paragraph.insert(0, [t]);
+              }
+              if (attack === "large-body") {
+                const t = new Y.XmlText();
+                t.insert(0, "x".repeat(250_000));
+                peer.paragraph.insert(0, [t]);
+              }
+              if (attack === "nesting") {
+                let node = new Y.XmlElement("paragraph");
+                for (let i = 0; i < 18; i++) {
+                  const wrapper = new Y.XmlElement("blockquote");
+                  wrapper.insert(0, [node]);
+                  node = wrapper;
+                }
+                peer.doc.getXmlFragment("body").insert(0, [node]);
+              }
+            }),
+          );
+        expect(await peer.closed).toBe(attack === "oversize" ? 1009 : 4400);
+        expect(healthy.doc.getXmlFragment("body").toString()).toBe(
+          "<paragraph></paragraph>",
+        );
+      } finally {
+        peer.dispose();
+      }
+    }
+  } finally {
+    healthy.dispose();
+  }
+}, 30000);
+
+test("live role downgrade, membership removal and document archive close active sockets", async () => {
+  const { space, editorSpace, viewerSpace, doc } = await collaborationFixture();
+  const a = new Replica(owner),
+    b = new Replica(editor),
+    c = new Replica(viewer);
+  try {
+    await Promise.all([
+      a.join(scope(owner, space, doc)),
+      b.join(scope(editor, editorSpace, doc)),
+      c.join(scope(viewer, viewerSpace, doc)),
+    ]);
+    const grant = await member(owner, space, editor);
+    const row = await member(owner, space, viewer);
+    await migration.query("BEGIN");
+    await migration.query('SELECT id FROM "Workspace" WHERE id=$1 FOR UPDATE', [
+      space.id,
+    ]);
+    const downgrade = owner.request(
+      `${path(space)}/members/${editor.account.id}`,
+      "PATCH",
+      { role: "viewer", revision: String(grant.revision) },
+    );
+    try {
+      await vi.waitFor(
+        async () => {
+          const waiting = await migration.query(
+            "SELECT count(*)::int n FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid WHERE NOT granted AND a.datname=current_database()",
+          );
+          expect(waiting.rows[0].n).toBeGreaterThan(0);
+        },
+        { timeout: 600 },
+      );
+      b.send(
+        b.edit(() => {
+          const text = new Y.XmlText();
+          text.insert(0, "Denied after downgrade");
+          b.paragraph.insert(0, [text]);
+        }),
+      );
+    } finally {
+      await migration.query("COMMIT");
+    }
+    expect((await downgrade).status).toBe(204);
+    expect(await b.closed).toBe(4403);
+    expect(a.paragraph.length).toBe(0);
+    expect(c.paragraph.length).toBe(0);
+    expect(
+      (
+        await owner.request(
+          `${path(space)}/members/${viewer.account.id}`,
+          "DELETE",
+          { revision: String(row.revision) },
+        )
+      ).status,
+    ).toBe(204);
+    expect(await c.closed).toBe(4403);
+    expect((await transition(owner, space, doc, "archive")).status).toBe(201);
+    expect(await a.closed).toBe(4403);
+  } finally {
+    for (const peer of [a, b, c]) peer.dispose();
+  }
+}, 30000);
+
+test("representative network latency, three writable clients, and bounded slow consumer", async () => {
+  const { space, editorSpace, viewerSpace, doc } = await collaborationFixture();
+  const adminSpace = await join(owner, space, admin, "editor");
+  const before = process.memoryUsage();
+  const a = new Replica(owner),
+    b = new Replica(editor),
+    c = new Replica(admin);
+  const handshake: number[] = [],
+    initial: number[] = [],
+    propagation: number[] = [];
+  function report(label: string, values: number[]) {
+    values.sort((x, y) => x - y);
+    const middle = Math.floor(values.length / 2);
+    const median =
+      values.length % 2
+        ? values[middle]!
+        : (values[middle - 1]! + values[middle]!) / 2;
+    process.stdout.write(
+      `collaboration ${label} n=${values.length} median=${median.toFixed(1)}ms p95=${values[Math.ceil(values.length * 0.95) - 1]!.toFixed(1)}ms max=${values.at(-1)!.toFixed(1)}ms failures=0\n`,
+    );
+  }
+  try {
+    await Promise.all([
+      a.join(scope(owner, space, doc)),
+      b.join(scope(editor, editorSpace, doc)),
+      c.join(scope(admin, adminSpace, doc)),
+    ]);
+    const synthetic =
+      "Synthetic collaboration planning and review material. ".repeat(5);
+    const initialUpdate = a.edit(() => {
+      const rows = Array.from({ length: 220 }, (_, index) => {
+        const p = new Y.XmlElement("paragraph");
+        const t = new Y.XmlText();
+        t.insert(0, `${index} ${synthetic}`);
+        p.insert(0, [t]);
+        return p;
+      });
+      a.doc.getXmlFragment("body").delete(0, 1);
+      a.doc.getXmlFragment("body").insert(0, rows);
+    });
+    const synced = Promise.all([a.nextState(), b.nextState(), c.nextState()]);
+    a.send(initialUpdate);
+    await synced;
+    expect(Y.equalSnapshots(Y.snapshot(a.doc), Y.snapshot(c.doc))).toBe(true);
+    for (let i = 0; i < 10; i++) {
+      let start = performance.now();
+      const p = new Replica(owner);
+      try {
+        await p.opened;
+        handshake.push(performance.now() - start);
+        start = performance.now();
+        const ready = p.nextState();
+        p.socket.send(jsonFrame(message.join, scope(owner, space, doc)));
+        await ready;
+        initial.push(performance.now() - start);
+        expect(Y.equalSnapshots(Y.snapshot(p.doc), Y.snapshot(a.doc))).toBe(
+          true,
+        );
+        p.socket.close();
+        await p.closed;
+      } finally {
+        p.dispose();
+      }
+    }
+    for (let i = 0; i < 20; i++) {
+      const peers = [a, b, c],
+        writer = peers[i % 3]!;
+      const ready = Promise.all(peers.map((peer) => peer.nextState()));
+      const start = performance.now();
+      writer.send(
+        writer.edit(() => writer.text.insert(writer.text.length, "x")),
+      );
+      await ready;
+      propagation.push(performance.now() - start);
+      expect(Y.equalSnapshots(Y.snapshot(a.doc), Y.snapshot(b.doc))).toBe(true);
+      expect(Y.equalSnapshots(Y.snapshot(a.doc), Y.snapshot(c.doc))).toBe(true);
+    }
+    report("handshake", handshake);
+    report("initial state", initial);
+    report("three-peer propagation", propagation);
+    const after = process.memoryUsage();
+    process.stdout.write(
+      `collaboration encoded state=${Y.encodeStateAsUpdate(a.doc).length} bytes process RSS delta=${after.rss - before.rss} heap delta=${after.heapUsed - before.heapUsed} bytes\n`,
+    );
+    const slow = new Replica(viewer);
+    try {
+      await slow.join(scope(viewer, viewerSpace, doc));
+      const transport = (slow.socket as unknown as { _socket: Duplex })._socket;
+      transport.pause();
+      // Request full authorized differences rapidly while deliberately not reading.
+      for (
+        let i = 0;
+        i < 100 &&
+        !logs.some((line) => line.includes('"category":"slow_consumer"'));
+        i++
+      ) {
+        slow.socket.send(frame(message.vector, new Uint8Array([0])));
+        await new Promise((resolve) => setTimeout(resolve, 35));
+      }
+      transport.resume();
+      expect(await slow.closed).toBe(1006);
+      expect(
+        logs.some((line) => line.includes('"category":"slow_consumer"')),
+      ).toBe(true);
+      const ready = Promise.all([a.nextState(), b.nextState(), c.nextState()]);
+      a.send(a.edit(() => a.text.insert(0, "still active ")));
+      await ready;
+      expect(b.text.toString()).toContain("still active");
+    } finally {
+      slow.dispose();
+    }
+  } finally {
+    for (const peer of [a, b, c]) peer.dispose();
+  }
+}, 30000);
+
+test("connection termination during a fenced update leaves the temporary room unchanged", async () => {
+  const { space, editorSpace, doc } = await collaborationFixture();
+  const a = new Replica(owner),
+    b = new Replica(editor);
+  try {
+    await Promise.all([
+      a.join(scope(owner, space, doc)),
+      b.join(scope(editor, editorSpace, doc)),
+    ]);
+    await migration.query("BEGIN");
+    await migration.query('SELECT id FROM "Workspace" WHERE id=$1 FOR UPDATE', [
+      space.id,
+    ]);
+    try {
+      a.send(
+        a.edit(() => {
+          const text = new Y.XmlText();
+          text.insert(0, "Disconnected before integration");
+          a.paragraph.insert(0, [text]);
+        }),
+      );
+      await vi.waitFor(
+        async () => {
+          const waiting = await migration.query(
+            "SELECT count(*)::int n FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid WHERE NOT granted AND a.datname=current_database()",
+          );
+          expect(waiting.rows[0].n).toBeGreaterThan(0);
+        },
+        { timeout: 600 },
+      );
+      a.socket.close();
+      await a.closed;
+      await vi.waitFor(() =>
+        expect(app.get(Collaboration).counts().connections).toBe(1),
+      );
+    } finally {
+      await migration.query("COMMIT");
+    }
+    const ready = b.nextState();
+    b.socket.send(frame(message.vector, new Uint8Array([0])));
+    await ready;
+    expect(b.paragraph.length).toBe(0);
+  } finally {
+    a.dispose();
+    b.dispose();
+  }
+}, 30000);
+
+test("session expiry, logout, and workspace archive fence protected deliveries", async () => {
+  const { space, editorSpace, viewerSpace, doc } = await collaborationFixture();
+  const a = new Replica(owner),
+    b = new Replica(editor),
+    c = new Replica(viewer);
+  try {
+    await Promise.all([
+      a.join(scope(owner, space, doc)),
+      b.join(scope(editor, editorSpace, doc)),
+      c.join(scope(viewer, viewerSpace, doc)),
+    ]);
+    await migration.query(
+      'UPDATE "Session" SET "issuedAt"=now()-interval \'12 hours\',"activeAt"=now()-interval \'2 minutes\',"expiresAt"=now()-interval \'1 minute\' WHERE id=$1',
+      [editor.account.sessionId],
+    );
+    await deniedHandshake(editor.socket(), 401);
+    a.send(
+      a.edit(() => {
+        const t = new Y.XmlText();
+        t.insert(0, "After expiry");
+        a.paragraph.insert(0, [t]);
+      }),
+    );
+    expect(await b.closed).toBe(4403);
+    expect(b.states).toBe(1);
+    await vi.waitFor(() => expect(c.text.toString()).toBe("After expiry"));
+    expect((await viewer.request("auth/logout", "POST")).status).toBe(204);
+    expect(await c.closed).toBe(4403);
+    expect((await owner.request(`${path(space)}/archive`, "POST")).status).toBe(
+      204,
+    );
+    expect(await a.closed).toBe(4403);
+  } finally {
+    for (const peer of [a, b, c]) peer.dispose();
+  }
+}, 30000);
+
+test("revoking another session and password rotation invalidate its live collaboration subscription", async () => {
+  const space = await admin.create("Credential lifecycle");
+  const doc = await createItem(admin, space, "documents", "Protected draft");
+  const second = new Actor();
+  second.email = admin.email;
+  second.password = admin.password;
+  await second.signIn();
+  const a = new Replica(admin),
+    b = new Replica(second);
+  try {
+    await Promise.all([
+      a.join(scope(admin, space, doc)),
+      b.join(scope(second, space, doc)),
+    ]);
+    expect(
+      (await admin.request(`me/sessions/${second.account.sessionId}`, "DELETE"))
+        .status,
+    ).toBe(204);
+    expect(await b.closed).toBe(4403);
+    const next = randomBytes(24).toString("hex");
+    expect(
+      (
+        await admin.request("me/password", "POST", {
+          currentPassword: admin.password,
+          newPassword: next,
+        })
+      ).status,
+    ).toBe(204);
+    expect(await a.closed).toBe(4403);
+  } finally {
+    a.dispose();
+    b.dispose();
+  }
+}, 30000);
+
+test("room retention, epoch loss and per-account connection limits", async () => {
+  const gateway = app.get(Collaboration);
+  const space = await outsider.create("Temporary room retention");
+  const doc = await createItem(outsider, space, "documents", "Retained room");
+  const first = new Replica(outsider);
+  let epoch: string;
+  try {
+    await first.join(scope(outsider, space, doc));
+    epoch = first.joined!.epoch;
+    first.send(
+      first.edit(() => {
+        const t = new Y.XmlText();
+        t.insert(0, "temporary");
+        first.paragraph.insert(0, [t]);
+      }),
+    );
+    await vi.waitFor(() => expect(first.states).toBeGreaterThan(1));
+    first.socket.close();
+    await first.closed;
+  } finally {
+    first.dispose();
+  }
+  const returning = new Replica(outsider);
+  try {
+    await returning.join({ ...scope(outsider, space, doc), epoch });
+    expect(returning.text.toString()).toBe("temporary");
+    returning.socket.close();
+    await returning.closed;
+  } finally {
+    returning.dispose();
+  }
+  await vi.waitFor(() => expect(gateway.counts().connections).toBe(0));
+  const now = Date.now();
+  const clock = vi
+    .spyOn(Date, "now")
+    .mockReturnValue(now + limits.idleRoomMs + 1000);
+  const stale = new Replica(outsider);
+  try {
+    await stale.opened;
+    stale.socket.send(
+      jsonFrame(message.join, { ...scope(outsider, space, doc), epoch }),
+    );
+    expect(await stale.closed).toBe(4409);
+    expect(stale.states).toBe(0);
+  } finally {
+    stale.dispose();
+    clock.mockRestore();
+  }
+  const sockets = Array.from(
+    { length: limits.perAccount },
+    () => new Replica(outsider),
+  );
+  try {
+    await Promise.all(
+      sockets.map((peer) => peer.join(scope(outsider, space, doc))),
+    );
+    expect(sockets[0]!.paragraph.length).toBe(0);
+    await deniedHandshake(outsider.socket(), 429);
+  } finally {
+    for (const peer of sockets) peer.dispose();
+  }
+}, 30000);
+
+test("100 completed socket lifecycles and graceful shutdown release rooms and peers", async () => {
+  const doc = await createItem(
+    outsider,
+    foreign,
+    "documents",
+    "Lifecycle rehearsal",
+  );
+  const gateway = app.get(Collaboration);
+  await vi.waitFor(() => expect(gateway.counts().connections).toBe(0));
+  const starting = gateway.counts().rooms;
+  for (let cycle = 0; cycle < 100; cycle++) {
+    const peer = new Replica(outsider);
+    try {
+      await peer.join(scope(outsider, foreign, doc));
+      peer.socket.close();
+      await peer.closed;
+    } finally {
+      peer.dispose();
+    }
+  }
+  await vi.waitFor(() =>
+    expect(gateway.counts()).toEqual({
+      connections: 0,
+      rooms: starting + 1,
+      handshakes: 0,
+    }),
+  );
+  const peer = new Replica(outsider);
+  try {
+    await peer.join(scope(outsider, foreign, doc));
+    await app.close();
+    appClosed = true;
+    expect(await peer.closed).toBe(1001);
+    expect(gateway.counts()).toEqual({
+      connections: 0,
+      rooms: 0,
+      handshakes: 0,
+    });
+    expect(
+      logs.some((line) => line.includes('"event":"collaboration_shutdown"')),
+    ).toBe(true);
+  } finally {
+    peer.dispose();
+  }
+}, 30000);

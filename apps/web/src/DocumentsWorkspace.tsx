@@ -522,6 +522,11 @@ export default function DocumentsWorkspace({
                     <DocumentEditor
                       key={`${account.id}:${account.sessionId}:${space.id}:${space.grantRevision}:${currentDocument.id}:${currentDocument.generation}`}
                       writable={writable}
+                      workspaceId={space.id}
+                      documentId={currentDocument.id}
+                      generation={currentDocument.generation!}
+                      grantRevision={space.grantRevision}
+                      sessionId={account.sessionId}
                     />
                   </Suspense>
                 </>

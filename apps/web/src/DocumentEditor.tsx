@@ -1,12 +1,12 @@
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type FormEvent,
 } from "react";
 import { Editor, EditorContent, useEditorState } from "@tiptap/react";
-import { Doc } from "yjs";
 import {
   Bold,
   Italic,
@@ -35,6 +35,11 @@ import {
 import { Button, Input, Modal } from "./ui";
 import { cleanClipboardHTML } from "./editor-paste";
 import { warnAboutTemporaryContent } from "./temporary-content";
+import {
+  CollaborationProvider,
+  type CollaborationStatus,
+} from "./collaboration";
+import type { Join } from "@syncharbor/contracts/collaboration";
 import "./editor.css";
 
 const limitMessage =
@@ -257,98 +262,147 @@ function FormattingControls({
   );
 }
 
-export default function DocumentEditor({ writable }: { writable: boolean }) {
+export default function DocumentEditor({
+  writable,
+  workspaceId,
+  documentId,
+  generation,
+  grantRevision,
+  sessionId,
+}: { writable: boolean } & Omit<Join, "epoch">) {
   const [editor, setEditor] = useState<Editor | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [status, setStatus] = useState<CollaborationStatus>("Connecting");
+  const [editable, setEditable] = useState(false);
+  const providerRef = useRef<CollaborationProvider | null>(null);
   const [error, setError] = useState("");
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkError, setLinkError] = useState("");
   useEffect(() => {
-    const doc = new Doc();
     let instance: Editor | undefined;
     let stopWarning: (() => void) | undefined;
     function dispose() {
       stopWarning?.();
       stopWarning = undefined;
       instance?.destroy();
-      if (!doc.isDestroyed) doc.destroy();
+      provider?.destroy();
+      providerRef.current = null;
     }
     const rejected = () => setError(limitMessage);
-    try {
-      instance = new Editor({
-        extensions: collaborativeExtensions(doc, rejected),
-        editable: writable,
-        enableContentCheck: true,
-        onContentError: ({ disableCollaboration }) => {
-          disableCollaboration();
-          setFailed(true);
-          queueMicrotask(dispose);
-        },
-        editorProps: {
-          attributes: {
-            role: "textbox",
-            "aria-label": "Document content",
-            "aria-multiline": "true",
-            "aria-readonly": writable ? "false" : "true",
-            tabindex: "0",
-            "aria-describedby": "temporary-editor-status",
-            ...(writable ? { "aria-placeholder": "Start writing…" } : {}),
+    function createEditor(canEdit: boolean) {
+      try {
+        instance = new Editor({
+          extensions: collaborativeExtensions(provider.doc, rejected),
+          editable: canEdit,
+          enableContentCheck: true,
+          onContentError: ({ disableCollaboration }) => {
+            disableCollaboration();
+            setFailed(true);
+            queueMicrotask(dispose);
           },
-          handleDOMEvents: {
-            paste: (_view, event) => {
-              const data = event.clipboardData;
-              if (!data) return false;
+          editorProps: {
+            attributes: {
+              role: "textbox",
+              "aria-label": "Document content",
+              "aria-multiline": "true",
+              "aria-readonly": canEdit ? "false" : "true",
+              tabindex: "0",
+              "aria-describedby": "temporary-editor-status",
+              ...(writable ? { "aria-placeholder": "Start writing…" } : {}),
+            },
+            handleDOMEvents: {
+              paste: (_view, event) => {
+                const data = event.clipboardData;
+                if (!data) return false;
+                if (
+                  data.files.length ||
+                  data.getData("text/html").length > clipboardLimit ||
+                  data.getData("text/plain").length > clipboardLimit
+                ) {
+                  event.preventDefault();
+                  rejected();
+                  return true;
+                }
+                return false;
+              },
+            },
+            transformPastedHTML: (html) => cleanClipboardHTML(html, rejected),
+            transformPastedText: (value) => {
+              if (value.length <= clipboardLimit) return value;
+              rejected();
+              return "";
+            },
+            handleDrop: (_view, event) => !!event.dataTransfer?.files.length,
+            handleKeyDown: (_view, event) => {
               if (
-                data.files.length ||
-                data.getData("text/html").length > clipboardLimit ||
-                data.getData("text/plain").length > clipboardLimit
+                instance?.isEditable &&
+                !instance?.isActive("codeBlock") &&
+                !event.isComposing &&
+                (event.ctrlKey || event.metaKey) &&
+                event.key.toLowerCase() === "k"
               ) {
-                event.preventDefault();
-                rejected();
+                setLinkError("");
+                setLinkOpen(true);
                 return true;
               }
               return false;
             },
           },
-          transformPastedHTML: (html) => cleanClipboardHTML(html, rejected),
-          transformPastedText: (value) => {
-            if (value.length <= clipboardLimit) return value;
-            rejected();
-            return "";
-          },
-          handleDrop: (_view, event) => !!event.dataTransfer?.files.length,
-          handleKeyDown: (_view, event) => {
-            if (
-              writable &&
-              !instance?.isActive("codeBlock") &&
-              !event.isComposing &&
-              (event.ctrlKey || event.metaKey) &&
-              event.key.toLowerCase() === "k"
-            ) {
-              setLinkError("");
-              setLinkOpen(true);
-              return true;
-            }
-            return false;
-          },
-        },
-      });
-      instance.on("update", () => {
-        setError("");
-        if (writable && !stopWarning) {
+        });
+        instance.on("update", () => {
+          setError("");
+        });
+        setEditor(instance);
+      } catch {
+        dispose();
+        setFailed(true);
+      }
+    }
+    const provider = new CollaborationProvider(
+      { workspaceId, documentId, generation, grantRevision, sessionId },
+      (next, canEdit) => {
+        setStatus(next);
+        setEditable(canEdit && writable);
+        if (next === "Access revoked") {
+          dispose();
+          setEditor(null);
+          return;
+        }
+        if (next === "Temporary collaboration active" && !instance)
+          createEditor(canEdit && writable);
+        if (
+          instance &&
+          !instance.isDestroyed &&
+          instance.isEditable !== (canEdit && writable)
+        ) {
+          instance.setEditable(canEdit && writable, false);
+          instance.view.dom.setAttribute(
+            "aria-readonly",
+            String(!(canEdit && writable)),
+          );
+        }
+        if (!canEdit) setLinkOpen(false);
+      },
+      () => {
+        if (!stopWarning) {
           stopWarning = warnAboutTemporaryContent();
           setDirty(true);
         }
-      });
-      setEditor(instance);
-    } catch {
-      dispose();
-      setFailed(true);
-    }
+      },
+    );
+    providerRef.current = provider;
     return dispose;
-  }, [writable, attempt]);
+  }, [
+    writable,
+    attempt,
+    workspaceId,
+    documentId,
+    generation,
+    grantRevision,
+    sessionId,
+  ]);
   function openLink() {
     setLinkError("");
     setLinkOpen(true);
@@ -359,7 +413,7 @@ export default function DocumentEditor({ writable }: { writable: boolean }) {
   }
   function insertLink(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!editor) return;
+    if (!editor || !editor.isEditable) return;
     const href = String(new FormData(event.currentTarget).get("href") ?? "");
     if (!safeLink(href)) {
       setLinkError("Enter an absolute HTTP or HTTPS URL without credentials.");
@@ -396,39 +450,55 @@ export default function DocumentEditor({ writable }: { writable: boolean }) {
         </Button>
       </section>
     );
-  if (!editor) return <p role="status">Preparing document editor…</p>;
   return (
     <section className="live-editor" aria-label="Rich-text editor">
       <div className="editor-status" id="temporary-editor-status" role="status">
-        <strong>
-          {writable
-            ? dirty
-              ? "Unsaved · temporary content"
-              : "Temporary content"
-            : "Read only"}
-        </strong>
+        <strong>{status}</strong>
+        {status === "Temporary collaboration active" && (
+          <span>
+            {!writable
+              ? "Read only"
+              : dirty
+                ? "Unsaved · temporary content"
+                : "Temporary content"}
+          </span>
+        )}
         <span>
-          {writable
-            ? "Edits exist only in this tab. Leaving, reloading, or losing access discards them."
-            : "No shared document content has been persisted yet."}
+          Content is temporary. Room eviction or a server restart can erase it.
+          Changes are unsaved.
         </span>
+        {status === "Disconnected" && (
+          <Button onClick={() => providerRef.current?.reconnect()}>
+            Reconnect
+          </Button>
+        )}
+        {status === "Temporary state lost or unavailable" && (
+          <span>
+            Existing temporary edits may remain in this tab. Reopen the document
+            to start a new session.
+          </span>
+        )}
       </div>
-      {writable && <FormattingControls editor={editor} openLink={openLink} />}
-      <div className="editor-paper">
-        <EditorContent editor={editor} />
-      </div>
+      {editor && editable && (
+        <FormattingControls editor={editor} openLink={openLink} />
+      )}
+      {editor && (
+        <div className="editor-paper">
+          <EditorContent editor={editor} />
+        </div>
+      )}
       {error && (
         <p className="identity-error" role="alert">
           {error}
         </p>
       )}
-      {writable && (
+      {editable && (
         <small className="editor-hint">
           Ctrl/⌘ + B, I, U for formatting · Ctrl/⌘ + K for links · Ctrl/⌘ + Z to
           undo
         </small>
       )}
-      {linkOpen && writable && (
+      {linkOpen && editable && editor && (
         <Modal title="Insert or edit link" close={closeLink}>
           <form className="workspace-form" onSubmit={insertLink}>
             <Input

@@ -12,7 +12,6 @@ import {
   ForbiddenException,
   NotFoundException,
   ConflictException,
-  UnauthorizedException,
   UnprocessableEntityException,
 } from "@nestjs/common";
 import { isUUID } from "class-validator";
@@ -30,12 +29,16 @@ import { fields, display } from "./identity.js";
 import {
   SessionGuard,
   authorize,
-  active,
-  lock,
+  verifySession,
   Throttle,
   type AuthRequest,
 } from "./security.js";
-import { allows, managesRole } from "./policy.js";
+import { managesRole } from "./policy.js";
+import {
+  workspaceFence,
+  workspaceGrant,
+  permittedGrant,
+} from "./workspace-access.js";
 import { digest, randomToken, verifyPassword } from "./password.js";
 import {
   resourceKind,
@@ -115,54 +118,16 @@ export class WorkspaceController {
       await authorize(tx, req.principal);
       return;
     }
-    await lock(tx, req.principal.accountId);
-    if (
-      !(await tx.session.findFirst({
-        where: { ...req.principal, ...active() },
-        select: { id: true },
-      }))
-    )
-      throw new UnauthorizedException();
+    await verifySession(tx, req.principal);
   }
   private async fence(tx: Tx, workspace: string, accountId?: string) {
-    const account = accountId ?? null;
-    const rows = await tx.$queryRaw<
-      { id: string }[]
-    >`SELECT w.id FROM "Workspace" w
-      WHERE w.id=${id(workspace)}::uuid
-      AND (${account}::uuid IS NULL OR EXISTS (
-        SELECT 1 FROM "Membership" m
-        WHERE m."workspaceId"=w.id AND m."accountId"=${account}::uuid
-          AND m."removedAt" IS NULL AND (w."archivedAt" IS NULL OR m.role='owner')
-      ))
-      FOR UPDATE OF w`;
-    if (!rows.length) throw new NotFoundException();
+    return workspaceFence(tx, workspace, accountId);
   }
   private async grant(tx: Tx, workspace: string, account: string) {
-    return tx.membership.findFirst({
-      where: {
-        workspaceId: workspace,
-        accountId: account,
-        removedAt: null,
-        account: { enabled: true },
-      },
-      include: { workspace: true },
-    });
+    return workspaceGrant(tx, workspace, account);
   }
   private permitted(grant: Grant | null, action: Action, archived = false) {
-    if (!grant || (grant.workspace.archivedAt && grant.role !== "owner"))
-      throw new NotFoundException();
-    if (archived && grant.workspace.archivedAt && grant.role === "owner")
-      return grant;
-    if (
-      !allows(grant.accountId, grant.workspaceId, action, {
-        ...grant,
-        active: true,
-        archived: !!grant.workspace.archivedAt,
-      })
-    )
-      throw new ForbiddenException();
-    return grant;
+    return permittedGrant(grant, action, archived);
   }
   private scoped<T>(
     req: AuthRequest,

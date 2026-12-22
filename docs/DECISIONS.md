@@ -1,5 +1,13 @@
 # Decision record and compatibility review
 
+## Phase 5B · WebSocket transport and temporary state
+
+Selected `ws` 8.23.4 (MIT, Node >=10, no mandatory runtime dependencies) and `@types/ws` 8.18.2 (MIT, depends on existing `@types/node`). Both were explicitly approved after inspecting registry metadata and advisories. Optional native peers `bufferutil` and `utf-8-validate` are unnecessary with the existing Node 24 runtime. The 8.23.4 release fixes two December 18 high-severity DoS advisories in frame processing and decompression. Installation used strict peer checks and disabled install scripts. The existing Tiptap 3.35.3, Yjs 13.6.33 and mysql2 3.25.0 override stay pinned. Sources [ws release](https://github.com/websockets/ws/releases/tag/8.23.4), [advisories](https://github.com/websockets/ws/security/advisories), [package](https://www.npmjs.com/package/ws).
+
+Use `ws` in `noServer` mode on the existing Nest HTTP server with explicit upgrade authorization. Browser native WebSockets remove a frontend transport dependency. A Nest gateway adapter would add packages and still require application-specific session, scope and binary validation. A hosted collaboration provider introduces external state and cost, and a hand-written RFC 6455 parser increases security and maintenance risk. The chosen transport permits bounded payload, compression disablement, ping/pong and buffer checks with one backend and ₹0 additional cost.
+
+Process-local room epochs make temporary state loss detectable on reconnect. The existing PostgreSQL account/workspace locks serialize integration and authorization transitions, with no distributed locks. Isolated candidate cloning and resulting schema validation trade CPU and memory for rejection safety. Current Yjs APIs expose snapshot equality and differential encoding, while explicit pending-store inspection relies on pinned Yjs implementation fields. The exact version and deterministic reorder tests guard this compatibility. P5C must revisit operation identities, admission/commit ordering, persistence and checkpoint reconstruction. See [Phase 5B evidence](PHASE_5B.md).
+
 ## Phase 5A · editor foundation
 
 | Decision | Rationale and alternatives |

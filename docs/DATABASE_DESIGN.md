@@ -1,6 +1,6 @@
 # PostgreSQL design
 
-Phase 5A introduces schema version 1 for the temporary browser editor. All four versioned migrations and immutable logical empty generation records stay in effect. No body rows or checkpoint bytes are persisted. An authorized later checkpoint must seed and validate the actual Yjs representation under the existing generation fence before accepting updates.
+Phase 5B uses schema version 1 and all four existing migrations. The logical empty generation is verified under the account and workspace fences before a temporary server room creates its empty Yjs paragraph. All body bytes reside in process memory. P5C must establish the persisted baseline, accepted tail, receipts and generation-ordered checkpoints before durable content acceptance. Persistent migration 0004 deployment remains separately gated.
 
 ## Phase 4 implementation
 
