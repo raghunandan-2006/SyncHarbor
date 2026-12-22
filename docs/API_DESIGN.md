@@ -1,5 +1,24 @@
 # API and event design
 
+## Implemented resource contract · P4
+
+All resource routes are relative to `/api/v1`. W abbreviates `/workspaces/{workspaceId}`. Operations use the Phase 3 session, CSRF and Origin rules. Requests accept exactly the listed string fields. An empty parentId designates the root. Rename/move supply the complete name and parentId plus decimal revision. UUIDs remain stable. No query parameters are accepted. ResourceView returns id, workspaceId, kind, parentId, name (the document title or folder label), creatorId, modifierId, createdAt, updatedAt, revision, archivedAt, archivedById and generation (null for folder). ResourceTree returns folders and documents arrays. All times are ISO UTC.
+
+| Method and route | Input | Authorization | Result |
+| --- | --- | --- | --- |
+| GET W/tree | Empty | Active member | 200 ResourceTree of active metadata |
+| GET W/folders | Empty | Active member | 200 ResourceView array of active folders |
+| GET W/documents | Empty | Active member | 200 ResourceView array of active documents |
+| GET W/folders/{id}, W/documents/{id} | Empty | Active member | 200 active ResourceView |
+| POST W/folders, W/documents | {name, parentId} | Owner, Administrator, Editor | 201 ResourceView; document creates generation 1 |
+| PATCH W/folders/{id}, W/documents/{id} | {name, parentId, revision} | Owner, Administrator, Editor | 200 ResourceView; rename and/or move |
+| DELETE W/folders/{id}, W/documents/{id} | {revision} | Owner, Administrator, Editor | 200 archived ResourceView |
+| POST W/folders/{id}/archive, W/documents/{id}/archive | {revision} | Owner, Administrator, Editor | 201 archived ResourceView |
+| GET W/trash | Empty | Owner, Administrator, Editor | 200 ResourceTree of archived metadata |
+| POST W/folders/{id}/recover, W/documents/{id}/recover | {revision} | Owner, Administrator, Editor | 201 recovered ResourceView; document advances generation |
+
+List responses are bounded by creation limits of 500 folders and 2,000 documents per workspace and sort by label then UUID. The shared list is the active workspace documents filtered by creator in the UI. Breadcrumbs are derived from the authorized hierarchy. Stale revisions, nonempty folder removal, invalid destination state, cycles, depth and resource limit conflicts return 409. Invalid field shape or malformed parent ID returns 422. Missing, archived or foreign resource retrieval returns 404. Unauthorized role actions return 403. Creation uses the existing per-account workspace throttle (429, Retry-After). No body editing, history, automatic mutation retry, or hard deletion endpoint exists.
+
 ## Implemented workspace contract · P3
 
 All routes are relative to `/api/v1`. W abbreviates `/workspaces/{workspaceId}`. A valid live session is required throughout. Every unsafe method, including invitation preview, requires same-origin CSRF proof. The UI also supplies X-Session-Id. UUIDs identify resources. Server-side membership and target policies grant access. Requests accept the named string fields only, with no query parameters. An empty action sends no body. A revision is the decimal string corresponding to a returned integer revision.

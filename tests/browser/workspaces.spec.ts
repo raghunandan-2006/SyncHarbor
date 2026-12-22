@@ -46,6 +46,351 @@ async function create(page: Page, name: string) {
   await dialog.getByRole("button", { name: "Create workspace" }).click();
   await expect(page.locator(".workspace-heading h2")).toHaveText(name);
 }
+test("persistent document workspace, hierarchy, metadata and Trash across themes and widths", async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  await account(page, "Document Tester");
+  await page.getByRole("link", { name: "My workspaces" }).click();
+  await create(page, "Document Studio");
+  await page.getByRole("link", { name: "Documents", exact: true }).click();
+  const content = page.locator(".document-content");
+  await expect(
+    content.getByRole("heading", { name: "Documents", exact: true }),
+  ).toBeVisible();
+  const screen = async (name: string) => {
+    if (test.info().project.name === "chromium")
+      await page.screenshot({
+        path: ".review/phase-4/" + name + ".png",
+        fullPage: true,
+      });
+  };
+  await screen("empty");
+  await audit(page);
+  async function make(kind: string, name: string) {
+    await page.getByRole("button", { name: "New " + kind }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByLabel("Name", { exact: true })).toBeFocused();
+    if (name === "Planning") {
+      await dialog.getByLabel("Name", { exact: true }).fill("   ");
+      await expect(dialog.getByLabel("Name", { exact: true })).toHaveJSProperty(
+        "validationMessage",
+        "Enter a name of 1–64 characters.",
+      );
+      await dialog.getByRole("button", { name: "Create", exact: true }).click();
+      await expect(dialog).toBeVisible();
+      await dialog.getByLabel("Name", { exact: true }).fill("x".repeat(65));
+      await expect(dialog.getByLabel("Name", { exact: true })).toHaveJSProperty(
+        "validationMessage",
+        "Enter a name of 1–64 characters.",
+      );
+    }
+    await dialog.getByLabel("Name", { exact: true }).fill(name);
+    await dialog.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+  }
+  await make("folder", "Planning");
+  await content.getByRole("link", { name: "Planning", exact: true }).click();
+  await make("folder", "Launch");
+  await make("folder", "Drafts");
+  const nav = page.getByRole("navigation", { name: "Document navigation" });
+  const expand = nav.getByRole("button", { name: "Expand Planning" });
+  await expand.focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    nav.getByRole("button", { name: "Collapse Planning" }),
+  ).toHaveAttribute("aria-expanded", "true");
+  await nav.getByRole("button", { name: "Collapse Planning" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    nav.getByRole("link", { name: "Launch", exact: true }),
+  ).toHaveCount(0);
+  await nav.getByRole("button", { name: "Expand Planning" }).focus();
+  await page.keyboard.press("Enter");
+  await nav.getByRole("link", { name: "Drafts", exact: true }).click();
+  const folderRoute = page.url();
+  await content.getByRole("button", { name: "Actions for Drafts" }).click();
+  await content.getByRole("button", { name: "Rename", exact: true }).click();
+  await page
+    .getByRole("dialog")
+    .getByLabel("Name", { exact: true })
+    .fill("Research");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Save", exact: true })
+    .click();
+  await expect(
+    content.getByRole("heading", { name: "Research", exact: true }),
+  ).toBeVisible();
+  expect(page.url()).toBe(folderRoute);
+  await content.getByRole("button", { name: "Actions for Research" }).click();
+  await content.getByRole("button", { name: "Move", exact: true }).click();
+  const destination = page
+    .getByRole("dialog")
+    .getByRole("combobox", { name: "Destination folder" });
+  await expect(
+    destination.getByRole("option", { name: /inside moved folder/ }),
+  ).toBeDisabled();
+  await destination.selectOption({ label: "Workspace root" });
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Save", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(
+    nav.getByRole("link", { name: "Research", exact: true }),
+  ).toBeVisible();
+  expect(page.url()).toBe(folderRoute);
+  await content.getByRole("button", { name: "Actions for Research" }).click();
+  await content
+    .getByRole("button", { name: "Move to Trash", exact: true })
+    .click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Move to Trash", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await nav.getByRole("link", { name: "Trash", exact: true }).click();
+  await expect(content.getByText("Research", { exact: true })).toBeVisible();
+  await content.getByRole("button", { name: "Restore", exact: true }).click();
+  await expect(
+    page.getByRole("dialog").getByText(/Restore Research to Workspace root/),
+  ).toBeVisible();
+  await screen("folder-restore");
+  await audit(page);
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Restore", exact: true })
+    .click();
+  await expect(
+    content.getByRole("heading", { name: "Research", exact: true }),
+  ).toBeVisible();
+  expect(page.url()).toBe(folderRoute);
+  await nav.getByRole("link", { name: "Launch", exact: true }).click();
+  await make("document", "Launch brief");
+  await expect(
+    content.getByRole("heading", { name: "Launch brief" }),
+  ).toBeVisible();
+  const stable = page.url();
+  await expect(
+    content.getByText("Rich-text editing arrives in Phase 5.", {
+      exact: false,
+    }),
+  ).toBeVisible();
+  await screen("document");
+  await audit(page);
+  const menu = content.getByRole("button", {
+    name: "Actions for Launch brief",
+  });
+  await menu.focus();
+  await page.keyboard.press("Enter");
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Tab");
+  const rename = content.getByRole("button", { name: "Rename", exact: true });
+  await expect(rename).toBeFocused();
+  await expect(rename).toHaveCSS("outline-style", "solid");
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("dialog").getByLabel("Name", { exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(
+    content.getByRole("button", { name: "Actions for Launch brief" }),
+  ).toBeFocused();
+  await content
+    .getByRole("button", { name: "Actions for Launch brief" })
+    .click();
+  await content.getByRole("button", { name: "Rename", exact: true }).click();
+  await page
+    .getByRole("dialog")
+    .getByLabel("Name", { exact: true })
+    .fill("Release brief");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Save", exact: true })
+    .click();
+  await expect(
+    content.getByRole("heading", { name: "Release brief" }),
+  ).toBeVisible();
+  expect(page.url()).toBe(stable);
+  await content
+    .getByRole("button", { name: "Actions for Release brief" })
+    .click();
+  await content.getByRole("button", { name: "Move", exact: true }).click();
+  await page
+    .getByRole("dialog")
+    .getByLabel("Destination folder")
+    .selectOption({ label: "Workspace root" });
+  await screen("move-dialog");
+  await audit(page);
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Save", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(page.url()).toBe(stable);
+  await page.reload();
+  await expect(
+    content.getByRole("heading", { name: "Release brief" }),
+  ).toBeVisible();
+  await content
+    .getByRole("button", { name: "Actions for Release brief" })
+    .click();
+  await content
+    .getByRole("button", { name: "Move to Trash", exact: true })
+    .click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Move to Trash", exact: true })
+    .click();
+  await nav.getByRole("link", { name: "Trash", exact: true }).click();
+  await expect(
+    content.getByText("Release brief", { exact: true }),
+  ).toBeVisible();
+  await screen("trash");
+  await audit(page);
+  await content.getByRole("button", { name: "Restore", exact: true }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Restore", exact: true })
+    .click();
+  await expect(
+    content.getByRole("heading", { name: "Release brief" }),
+  ).toBeVisible();
+  expect(page.url()).toBe(stable);
+  await nav.getByRole("link", { name: "All folders and documents" }).click();
+  await expect(
+    content.getByRole("link", { name: "Release brief" }),
+  ).toBeVisible();
+  for (const width of [320, 768, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page
+      .getByRole("combobox", { name: "Theme" })
+      .selectOption(width === 320 || width === 1920 ? "dark" : "light");
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      )
+      .toBe(true);
+    await audit(page);
+    if (width <= 768) {
+      const reflow = await page.evaluate(() => {
+        document.documentElement.style.fontSize = "200%";
+        const overflow = document.documentElement.scrollWidth - innerWidth;
+        const outside = [...document.querySelectorAll("input,select,button,a")]
+          .filter((control) => {
+            const box = control.getBoundingClientRect();
+            return (
+              box.width > 0 && (box.left < -1 || box.right > innerWidth + 1)
+            );
+          })
+          .map((control) => control.tagName);
+        document.documentElement.style.fontSize = "";
+        return { overflow, outside };
+      });
+      expect(reflow).toEqual({ overflow: 0, outside: [] });
+    }
+    await expect(page.locator(".toast")).toHaveText("");
+    await screen("workspace-" + width);
+  }
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  expect(
+    await page.evaluate(() =>
+      getComputedStyle(document.documentElement)
+        .getPropertyValue("--speed")
+        .trim(),
+    ),
+  ).toBe("0s");
+  const tab = await page.context().newPage();
+  try {
+    await tab.goto(stable);
+    await expect(
+      tab
+        .locator(".document-content")
+        .getByRole("heading", { name: "Release brief" }),
+    ).toBeVisible();
+    await content
+      .getByRole("button", { name: "Actions for Release brief" })
+      .click();
+    await content.getByRole("button", { name: "Rename", exact: true }).click();
+    await page
+      .getByRole("dialog")
+      .getByLabel("Name", { exact: true })
+      .fill("Shared update");
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Save", exact: true })
+      .click();
+    await expect(
+      tab
+        .locator(".document-content")
+        .getByRole("heading", { name: "Shared update" }),
+    ).toBeVisible({ timeout: 18000 });
+  } finally {
+    await tab.close();
+  }
+  await create(page, "Another studio");
+  await page.getByRole("link", { name: "Documents", exact: true }).click();
+  await expect(content.getByText("No documents or folders here")).toBeVisible();
+  await expect(content.getByText("Shared update", { exact: true })).toHaveCount(
+    0,
+  );
+  let release!: () => void;
+  let started!: () => void;
+  const pause = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const pending = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const detailPattern = "**/api/v1/workspaces/*/documents/*";
+  await page.route(detailPattern, async (route) => {
+    const response = await route.fetch();
+    started();
+    await pause;
+    try {
+      await route.fulfill({ response });
+    } catch {
+      /* A switched route may already have aborted. */
+    }
+  });
+  await page.evaluate((url) => {
+    location.href = url;
+  }, stable);
+  await pending;
+  await expect(
+    page.getByRole("status").filter({ hasText: "Loading documents" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: /Another studio Owner/ }).click();
+  await page.getByRole("link", { name: "Documents", exact: true }).click();
+  release();
+  await page.unroute(detailPattern);
+  await expect(content.getByText("No documents or folders here")).toBeVisible();
+  await expect(content.getByText("Shared update", { exact: true })).toHaveCount(
+    0,
+  );
+  await page.route("**/api/v1/workspaces/*/tree", (route) =>
+    route.fulfill({
+      status: 503,
+      json: {
+        code: "UNAVAILABLE",
+        message: "Unavailable",
+        requestId: randomUUID(),
+      },
+    }),
+  );
+  await page.reload();
+  await expect(
+    page
+      .getByRole("alert")
+      .filter({ hasText: "Unable to verify document access" }),
+  ).toBeVisible();
+  await screen("error");
+  await audit(page);
+  await page.unroute("**/api/v1/workspaces/*/tree");
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(content.getByText("No documents or folders here")).toBeVisible();
+});
 test("real workspace onboarding, switch, invite and revoke in separate browser contexts", async ({
   page,
   browser,
@@ -110,6 +455,70 @@ test("real workspace onboarding, switch, invite and revoke in separate browser c
     await expect(guest.getByRole("button", { name: /Design Lab/ })).toHaveCount(
       0,
     );
+    await page.getByRole("link", { name: "Documents", exact: true }).click();
+    await page.getByRole("button", { name: "New document" }).click();
+    await page
+      .getByRole("dialog")
+      .getByLabel("Name", { exact: true })
+      .fill("Team notes");
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Create", exact: true })
+      .click();
+    await expect(
+      page
+        .locator(".document-content")
+        .getByRole("heading", { name: "Team notes" }),
+    ).toBeVisible();
+    await page
+      .getByRole("link", { name: "Team settings", exact: true })
+      .click();
+    await guest.getByRole("link", { name: "Documents", exact: true }).click();
+    await guest
+      .getByRole("link", { name: "Shared documents", exact: true })
+      .click();
+    await expect(
+      guest
+        .locator(".document-content")
+        .getByText("Created by Harbor Owner", { exact: true }),
+    ).toBeVisible();
+    if (test.info().project.name === "chromium")
+      await guest.screenshot({
+        path: ".review/phase-4/shared.png",
+        fullPage: true,
+      });
+    await guest
+      .locator(".document-content")
+      .getByRole("link", { name: "Team notes" })
+      .click();
+    await expect(
+      guest
+        .locator(".document-content")
+        .getByRole("heading", { name: "Team notes" }),
+    ).toBeVisible();
+    await expect(
+      guest.getByRole("button", { name: "Actions for Team notes" }),
+    ).toHaveCount(0);
+    await expect(
+      guest
+        .locator(".document-content")
+        .getByText(/Document created by Harbor Owner/),
+    ).toBeVisible();
+    await expect(
+      guest.getByRole("button", { name: "New document" }),
+    ).toHaveCount(0);
+    await expect(
+      guest.getByRole("link", { name: "Trash", exact: true }),
+    ).toHaveCount(0);
+    await audit(guest);
+    if (test.info().project.name === "chromium")
+      await guest.screenshot({
+        path: ".review/phase-4/viewer.png",
+        fullPage: true,
+      });
+    await guest
+      .getByRole("link", { name: "Team settings", exact: true })
+      .click();
     await expect(page.getByText("Harbor Viewer", { exact: true })).toBeVisible({
       timeout: 16000,
     });
@@ -123,6 +532,14 @@ test("real workspace onboarding, switch, invite and revoke in separate browser c
     await expect(
       guest.getByRole("button", { name: /Harbor Team Editor/ }),
     ).toBeVisible({ timeout: 18000 });
+    await guest.getByRole("link", { name: "Documents", exact: true }).click();
+    await guest
+      .locator(".document-content")
+      .getByRole("link", { name: "Team notes" })
+      .click();
+    await expect(
+      guest.getByRole("button", { name: "Actions for Team notes" }),
+    ).toBeVisible();
     for (const [width, theme] of [
       [320, "light"],
       [768, "dark"],
@@ -172,6 +589,9 @@ test("real workspace onboarding, switch, invite and revoke in separate browser c
     await expect(guest.getByText("Harbor Owner", { exact: true })).toHaveCount(
       0,
     );
+    await expect(
+      guest.getByRole("heading", { name: "Team notes", exact: true }),
+    ).toHaveCount(0);
     await capture(guest, "revoked");
     await page.getByLabel("Invited role").selectOption("editor");
     await page.getByRole("button", { name: "Create invitation" }).click();

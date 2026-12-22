@@ -1,5 +1,7 @@
 # Synchronization contract
 
+Phase 4 adds persistent document identity, positive revision, archive state and a deferred generation pointer. New metadata creates a server-owned empty logical generation with head 0. Recovery advances the generation, retaining earlier rows. Every metadata change takes the existing grant and workspace fence. The empty marker requires a Phase 5 migration to a validated Yjs baseline before content is accepted. Retest the same recovery boundary with populated checkpoints in P5–P7.
+
 Phase 3 establishes the server-side workspace and membership fences used by the later synchronization contract. Removal increments the membership revision and records its last removal revision. Rejoining reactivates the existing row with a new revision. Archive increments active grant revisions and prevents ordinary access until reopening. These live rules cover current HTTP operations. Document generations, room access, offline storage and replay remain future phases.
 
 **A keystroke, a local save and a shared save are three different events.** F07–F16 and F26 depend on preserving that distinction. This is a proposed protocol, not a tested provider.

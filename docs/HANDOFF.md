@@ -1,4 +1,16 @@
-# SyncHarbor handoff · Phase 3 review gate
+# SyncHarbor handoff · Phase 4 review gate
+
+**Workspace** `D:\SyncHarbor` exclusively. The user explicitly authorized Phase 4 (F06 and F23) on baseline `94296b0847cdedf6034fbf264362e0e62339265f`. Stop at the Phase 4 review gate. Human visual and screen-reader acceptance and hosted CI verification remain open. No Phase 5 implementation, commit, push, external provisioning or publishing without explicit approval.
+
+Read [Phase 4 evidence](PHASE_4.md), [progress](PROGRESS.md), [working rules](../AGENTS.md), [local commands](../README.md), [decisions](DECISIONS.md) and [roadmap](DEVELOPMENT_ROADMAP.md). The migration adds Folder, Document and DocumentGeneration, including cross-workspace parent foreign keys, bounded recursive tree checks under the Phase 3 fence, a stable document UUID and immutable empty logical generation seed. Empty-folder archive counts archived children. Recovery uses the original parent or root fallback and advances document generation. No content editing or permanent deletion is available.
+
+The 22 December resumption completed the local verification with 6 unit, 45 integration and 18 distinct browser cases. Chromium, Firefox and WebKit each passed all 18 scenarios, for 54 final cross-browser executions. The approved dependency override keeps Prisma at 7.10.1 and resolves mysql2 to patched 3.25.0. Both dependency audits report zero vulnerabilities. The fourth migration passed fresh, seeded-upgrade and repeat verification in disposable databases. The persistent test database still has three migrations. No disposable check databases remain. The existing test service was stopped cleanly and the development service remained stopped.
+
+The real UI includes nested folder navigation, stable resource routes, shared documents with member attribution and Trash. Query keys are scoped by identity, session, workspace, grant revision and direct resource ID, with confirmed mutations and cross-tab invalidation. Open the 12-image gallery at `.review/phase-4/index.html` for review. After separately authorizing the additive persistent migration, use the README's local setup, open `/#/workspaces`, choose an active space and select Documents. Follow the Phase 4 report for verified checks and pending evidence. Keep the original environment files, existing volumes, Node 24.24.0/npm 11.21.3 and browser cache. Use disposable database wrappers.
+
+Phase 5 requires explicit approval and a proven Tiptap/Yjs baseline and durable, authorized generation/receipt fence. Convert the Phase 4 logical empty generation into validated checkpoint state before accepting any content. Repeat recovery verification on populated collaborative generations.
+
+## Phase 3 checkpoint · historical
 
 **Workspace** `D:\SyncHarbor` exclusively. The user explicitly authorized Phase 3 (F03, F04 and F05). Stop at the Phase 3 review gate. Earlier human visual acceptance remains open. No Phase 4 implementation, commits, pushes, external accounts, provisioning or publication without explicit approval.
 

@@ -10,18 +10,25 @@ datasource db {
 }
 
 model Account {
-  id                  String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  email               String           @unique @db.VarChar(254)
-  enabled             Boolean          @default(true)
-  createdAt           DateTime         @default(now()) @db.Timestamptz(3)
+  id                  String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email               String               @unique @db.VarChar(254)
+  enabled             Boolean              @default(true)
+  createdAt           DateTime             @default(now()) @db.Timestamptz(3)
   profile             Profile?
   credential          Credential?
   sessions            Session[]
   events              SecurityEvent[]
   memberships         Membership[]
-  invitations         Invitation[]     @relation("Issuer")
-  redeemedInvitations Invitation[]     @relation("Redeemer")
+  invitations         Invitation[]         @relation("Issuer")
+  redeemedInvitations Invitation[]         @relation("Redeemer")
   workspaceEvents     WorkspaceEvent[]
+  createdFolders      Folder[]             @relation("FolderCreator")
+  modifiedFolders     Folder[]             @relation("FolderModifier")
+  archivedFolders     Folder[]             @relation("FolderArchiver")
+  createdDocuments    Document[]           @relation("DocumentCreator")
+  modifiedDocuments   Document[]           @relation("DocumentModifier")
+  archivedDocuments   Document[]           @relation("DocumentArchiver")
+  documentGenerations DocumentGeneration[]
 }
 
 model Profile {
@@ -81,6 +88,8 @@ model Workspace {
   memberships Membership[]
   invitations Invitation[]
   events      WorkspaceEvent[]
+  folders     Folder[]
+  documents   Document[]
 }
 
 model Membership {
@@ -129,4 +138,68 @@ model WorkspaceEvent {
   createdAt   DateTime  @default(now()) @db.Timestamptz(3)
 
   @@index([workspaceId, createdAt, id])
+}
+
+model Folder {
+  id           String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId  String     @db.Uuid
+  workspace    Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  parentId     String?    @db.Uuid
+  parent       Folder?    @relation("FolderParent", fields: [workspaceId, parentId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict)
+  children     Folder[]   @relation("FolderParent")
+  documents    Document[]
+  name         String     @db.VarChar(64)
+  creatorId    String     @db.Uuid
+  creator      Account    @relation("FolderCreator", fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  modifierId   String     @db.Uuid
+  modifier     Account    @relation("FolderModifier", fields: [modifierId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  archivedById String?    @db.Uuid
+  archivedBy   Account?   @relation("FolderArchiver", fields: [archivedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  revision     Int        @default(1)
+  createdAt    DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime   @default(now()) @db.Timestamptz(3)
+  archivedAt   DateTime?  @db.Timestamptz(3)
+
+  @@unique([workspaceId, id])
+  @@index([workspaceId, parentId, archivedAt, name, id])
+}
+
+model Document {
+  id                String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId       String               @db.Uuid
+  workspace         Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  parentId          String?              @db.Uuid
+  parent            Folder?              @relation(fields: [workspaceId, parentId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict)
+  title             String               @db.VarChar(64)
+  creatorId         String               @db.Uuid
+  creator           Account              @relation("DocumentCreator", fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  modifierId        String               @db.Uuid
+  modifier          Account              @relation("DocumentModifier", fields: [modifierId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  archivedById      String?              @db.Uuid
+  archivedBy        Account?             @relation("DocumentArchiver", fields: [archivedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  revision          Int                  @default(1)
+  createdAt         DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime             @default(now()) @db.Timestamptz(3)
+  archivedAt        DateTime?            @db.Timestamptz(3)
+  generation        Int                  @default(1)
+  currentGeneration DocumentGeneration   @relation("CurrentGeneration", fields: [id, generation], references: [documentId, number], onDelete: NoAction, onUpdate: NoAction)
+  generations       DocumentGeneration[] @relation("DocumentGenerations")
+
+  @@unique([id, generation])
+  @@index([workspaceId, parentId, archivedAt, title, id])
+}
+
+model DocumentGeneration {
+  documentId    String    @db.Uuid
+  document      Document  @relation("DocumentGenerations", fields: [documentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  currentFor    Document? @relation("CurrentGeneration")
+  number        Int
+  schemaVersion Int       @default(1)
+  headSequence  BigInt    @default(0)
+  baseline      String    @default("empty") @db.VarChar(16)
+  creatorId     String    @db.Uuid
+  creator       Account   @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@id([documentId, number])
 }

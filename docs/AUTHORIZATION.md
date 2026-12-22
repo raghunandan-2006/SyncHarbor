@@ -1,5 +1,9 @@
 # Authorization · deny by default
 
+## Phase 4 enforcement
+
+The existing workspace-scoped transaction helper authorizes every resource endpoint before any resource query. Active Owner, Administrator, Editor and Viewer grants can read active folders, documents and hierarchy. Owners, Administrators and Editors can create, rename, move, archive, list Trash and recover. Viewers receive 403 for those actions. All ordinary access is denied for archived workspaces, including the Owner. Removed members and unrelated workspace/ID combinations receive 404. There is no per-document ACL or permanent-delete API. PostgreSQL constrains same-workspace parent links while live membership, lifecycle and descendant checks are enforced within the server transaction. Grant revocation and archive use the same ordered account/session and workspace fences.
+
 ## Phase 3 enforcement
 
 [WorkspaceController](../apps/api/src/workspaces.ts) scopes the PostgreSQL workspace row lock by preliminary membership using both workspace and verified account IDs, then reads the current grant under the acquired lock. The regression suite verifies that a locked foreign workspace remains unavailable with 404. All ordinary workspace reads and writes call the shared policy and target checks. The archived shell accessible to a caller belongs to their own Owner grant. Mutations take the account/session fence before the workspace fence, recheck permissions, compare target revisions and write required events in the same transaction. Workspace lists use one query filtered by the caller's active memberships. A missing or inaccessible tenant returns 404. A known action denied by policy returns 403.

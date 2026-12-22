@@ -129,11 +129,14 @@ function Shell() {
     return () => clearTimeout(timer);
   }, [notice]);
   useEffect(() => {
-    document.title = ["workspaces", "invite"].includes(path)
-      ? "Workspaces · SyncHarbor"
-      : ["register", "login", "account"].includes(path)
-        ? "Account · SyncHarbor"
-        : (path === "about" ? "About" : label) + " · SyncHarbor preview";
+    document.title =
+      path === "invite" ||
+      path === "workspaces" ||
+      path.startsWith("workspaces/")
+        ? "Workspaces · SyncHarbor"
+        : ["register", "login", "account"].includes(path)
+          ? "Account · SyncHarbor"
+          : (path === "about" ? "About" : label) + " · SyncHarbor preview";
   }, [path, label]);
   useLayoutEffect(() => {
     if (focusedPath.current === path) return;
@@ -158,7 +161,8 @@ function Shell() {
           "account",
           "workspaces",
           "invite",
-        ].includes(readPath())
+        ].includes(readPath()) &&
+        !readPath().startsWith("workspaces/")
       ) {
         e.preventDefault();
         setOverlay("search");
@@ -190,7 +194,11 @@ function Shell() {
       <option value="dark">Dark</option>
     </Select>
   );
-  if (path === "workspaces" || path === "invite")
+  if (
+    path === "workspaces" ||
+    path.startsWith("workspaces/") ||
+    path === "invite"
+  )
     return (
       <Suspense fallback={<main role="main">Checking workspace access…</main>}>
         <Workspaces

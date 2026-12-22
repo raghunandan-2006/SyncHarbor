@@ -1,5 +1,7 @@
 # Requirements and acceptance baseline
 
+[Phase 4 evidence](PHASE_4.md) tracks F06 and F23, including the eight-folder depth limit, document generation fence, reversible archival and the prior design's empty-folder removal rule. Populated document recovery must be verified again when collaborative content exists.
+
 [Phase 2 traceability](PHASE_2.md) covers F01 and F02, identity aspects of N02 and N12, and cumulative F24, F25, N06, N07 and N15. Device management here means local appearance and session control. Document-copy management remains P6. The roadmap and feature count are unchanged.
 
 [Phase 3 evidence](PHASE_3.md) maps F03, F04 and F05 to the implemented workspace lifecycle, invitations and live role policies, and reports the applicable N01, N06, N07, N12 and N15 verification.

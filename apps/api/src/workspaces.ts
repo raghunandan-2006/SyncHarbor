@@ -37,10 +37,21 @@ import {
 } from "./security.js";
 import { allows, managesRole } from "./policy.js";
 import { digest, randomToken, verifyPassword } from "./password.js";
+import {
+  resourceKind,
+  parentId,
+  tree,
+  listResources,
+  resource,
+  createResource,
+  updateResource,
+  archiveResource,
+  recoverResource,
+} from "./resources.js";
 
 type Tx = Prisma.TransactionClient;
 type Grant = Membership & { workspace: Workspace };
-type Action = "read" | "manage" | "own";
+type Action = "read" | "edit" | "manage" | "own";
 
 function id(value: string) {
   if (!isUUID(value)) throw new NotFoundException();
@@ -648,5 +659,159 @@ export class WorkspaceController {
   ) {
     emptyBody(req);
     return this.lifecycle(req, res, workspace, false);
+  }
+  @Get("workspaces/:workspace/tree")
+  tree(@Req() req: AuthRequest, @Param("workspace") workspace: string) {
+    return this.scoped(req, workspace, "read", (tx) =>
+      tree(tx, workspace, false),
+    );
+  }
+  @Get("workspaces/:workspace/trash")
+  trash(@Req() req: AuthRequest, @Param("workspace") workspace: string) {
+    return this.scoped(req, workspace, "edit", (tx) =>
+      tree(tx, workspace, true),
+    );
+  }
+  @Get("workspaces/:workspace/:collection")
+  resources(
+    @Req() req: AuthRequest,
+    @Param("workspace") workspace: string,
+    @Param("collection") collection: string,
+  ) {
+    const kind = resourceKind(collection);
+    return this.scoped(req, workspace, "read", (tx) =>
+      listResources(tx, workspace, false, kind),
+    );
+  }
+  @Get("workspaces/:workspace/:collection/:resource")
+  getResource(
+    @Req() req: AuthRequest,
+    @Param("workspace") workspace: string,
+    @Param("collection") collection: string,
+    @Param("resource") target: string,
+  ) {
+    const kind = resourceKind(collection);
+    return this.scoped(req, workspace, "read", (tx) =>
+      resource(tx, workspace, kind, target),
+    );
+  }
+  @Post("workspaces/:workspace/:collection")
+  createResource(
+    @Req() req: AuthRequest,
+    @Param("workspace") workspace: string,
+    @Param("collection") collection: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const kind = resourceKind(collection);
+    const data = fields(req, "name", "parentId");
+    const name = display(data.name!);
+    const parent = parentId(data.parentId!);
+    this.throttle.workspace(req, res, "resource_create");
+    return this.scoped(req, workspace, "edit", async (tx) => {
+      const row = await createResource(
+        tx,
+        workspace,
+        req.principal.accountId,
+        kind,
+        name,
+        parent,
+      );
+      await event(tx, req, res, workspace, kind + "_created", row.id);
+      return row;
+    });
+  }
+  @Patch("workspaces/:workspace/:collection/:resource")
+  updateResource(
+    @Req() req: AuthRequest,
+    @Param("workspace") workspace: string,
+    @Param("collection") collection: string,
+    @Param("resource") target: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const kind = resourceKind(collection);
+    const data = fields(req, "name", "parentId", "revision");
+    const name = display(data.name!);
+    const parent = parentId(data.parentId!);
+    return this.scoped(req, workspace, "edit", async (tx) => {
+      const row = await resource(tx, workspace, kind, target);
+      checkRevision(data.revision!, row.revision);
+      if (row.name === name && row.parentId === parent) return row;
+      const updated = await updateResource(
+        tx,
+        row,
+        req.principal.accountId,
+        name,
+        parent,
+      );
+      if (row.name !== name)
+        await event(tx, req, res, workspace, kind + "_renamed", row.id);
+      if (row.parentId !== parent)
+        await event(tx, req, res, workspace, kind + "_moved", row.id);
+      return updated;
+    });
+  }
+  @Delete("workspaces/:workspace/:collection/:resource")
+  archiveResource(
+    @Req() req: AuthRequest,
+    @Param("workspace") workspace: string,
+    @Param("collection") collection: string,
+    @Param("resource") target: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.resourceLifecycle(
+      req,
+      res,
+      workspace,
+      collection,
+      target,
+      false,
+    );
+  }
+  @Post("workspaces/:workspace/:collection/:resource/:transition")
+  resourceTransition(
+    @Req() req: AuthRequest,
+    @Param("workspace") workspace: string,
+    @Param("collection") collection: string,
+    @Param("resource") target: string,
+    @Param("transition") transition: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    if (transition !== "archive" && transition !== "recover")
+      throw new NotFoundException();
+    return this.resourceLifecycle(
+      req,
+      res,
+      workspace,
+      collection,
+      target,
+      transition === "recover",
+    );
+  }
+  private resourceLifecycle(
+    req: AuthRequest,
+    res: Response,
+    workspace: string,
+    collection: string,
+    target: string,
+    recovering: boolean,
+  ) {
+    const kind = resourceKind(collection);
+    const data = fields(req, "revision");
+    return this.scoped(req, workspace, "edit", async (tx) => {
+      const row = await resource(tx, workspace, kind, target, recovering);
+      checkRevision(data.revision!, row.revision);
+      const updated = recovering
+        ? await recoverResource(tx, row, req.principal.accountId)
+        : await archiveResource(tx, row, req.principal.accountId);
+      await event(
+        tx,
+        req,
+        res,
+        workspace,
+        kind + (recovering ? "_recovered" : "_archived"),
+        row.id,
+      );
+      return updated;
+    });
   }
 }

@@ -1,5 +1,17 @@
 # Progress ledger
 
+## 2026-12-22 · Phase 4 resumption and local verification
+
+Resumed the interrupted Phase 4 work against `94296b0`, verified the live remote, retained the implemented hierarchy and recovery architecture, and completed the remaining acceptance and evidence work. Added explicit recovery destination previews, depth-aware creation, member attribution, Unicode-length form validation, expanded browser journeys, capacity and additional integrity checks, and measured execution plans. The user approved a targeted Prisma transitive mysql2 3.25.0 override following the new audit finding. Both audits now return zero vulnerabilities.
+
+The final [Phase 4 evidence](PHASE_4.md) records 6 unit, 45 PostgreSQL integration and 18 distinct browser scenarios, all passed, with 54 final cross-browser executions. The original 59 distinct cases remain. The final build, typecheck, lint, format, secret scan and diff checks passed. Fresh, seeded-upgrade and repeat migration deployment passed on disposable databases. Read-only inspection showed the persistent test database still at three migrations and zero remaining disposable databases. Only the SyncHarbor test service was started, then stopped cleanly. The 12-image local gallery is in `.review/phase-4/index.html`. Human visual acceptance, screen-reader review and hosted CI verification remain pending. Persistent schema deployment is outside the resumed request. No staging, commit, push, provisioning, publication or additional expenditure. Stop at the Phase 4 review gate.
+
+## 2026-12-21 · Phase 4 implementation and review
+
+The user authorized F06 and F23 on clean baseline `94296b0`. The live repository ref matched the baseline. Hosted Actions verification remained inaccessible. The fourth migration and resource contract implement persistent folders, stable document metadata, bounded hierarchy validation, reversible archival, Trash and generation-fenced recovery. Empty-folder removal follows the approved nonempty-folder rule. All resource operations reuse the live Phase 3 policy and workspace fence. The real document workspace provides responsive folder disclosures, breadcrumbs, controls, metadata and recovery.
+
+The [Phase 4 report](PHASE_4.md) records the migration, API, PostgreSQL invariants and test evidence, including 44 integration tests and the isolated 100-folder/1,000-document benchmark. See that report for final browser and check outcomes. No new dependencies, staging, commit, push, cloud provisioning or expenditure. The Phase 4 review gate remains open. Phase 5 depends on human review, explicit approval and the verified content-seed and durable acceptance architecture.
+
 ## 2026-12-21 · Phase 3 implementation and review
 
 The user authorized F03, F04 and F05 on the clean baseline `d439f7d`. Live origin/main matched that revision. The original GitHub Actions result could not be inspected through available tools. The existing SyncHarbor Compose resources were started after verifying their assigned ports. Real workspace management, tenant-scoped roles, secure bearer invitations, membership lifecycle, ownership transfer, archive/reopen and transactional workspace events are implemented.

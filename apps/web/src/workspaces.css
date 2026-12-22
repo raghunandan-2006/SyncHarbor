@@ -125,6 +125,132 @@
 .real-workspace .identity-error[hidden] {
   display: none;
 }
+.document-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 210px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.document-layout nav a,
+.resource-info a {
+  color: var(--ink);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.document-layout nav a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 6px;
+}
+.document-layout nav a[aria-current="page"] {
+  background: var(--soft);
+  outline: 1px solid var(--action);
+}
+.document-layout nav a:hover,
+.resource-info a:hover {
+  text-decoration: underline;
+}
+.document-layout svg {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+}
+.folder-tree,
+.resource-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.folder-tree .folder-tree {
+  margin-inline-start: 10px;
+  border-inline-start: 1px solid var(--line);
+  padding-inline-start: 4px;
+}
+.tree-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.tree-row a {
+  min-width: 0;
+}
+.tree-toggle.button,
+.tree-spacer {
+  width: 24px;
+  min-width: 24px;
+  padding: 0;
+  min-height: 32px;
+}
+.document-breadcrumb,
+.document-breadcrumb span {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.document-content {
+  min-width: 0;
+}
+.resource-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+}
+.resource-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.resource-info > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.resource-info small {
+  display: block;
+  color: var(--muted);
+}
+.document-empty {
+  display: grid;
+  padding: 32px 12px;
+  gap: 12px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  text-align: center;
+  justify-items: center;
+}
+.document-empty > svg {
+  width: 32px;
+  height: 32px;
+  color: var(--action);
+}
+.resource-list .popover {
+  right: 0;
+  left: auto;
+  min-width: 150px;
+}
+.document-content .trigger {
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.document-content .trigger span {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+@media (max-width: 1023px) {
+  .document-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 @media (max-width: 767px) {
   .workspace-layout {
     grid-template-columns: minmax(0, 1fr);

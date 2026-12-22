@@ -1,5 +1,26 @@
 # Technical learning and portfolio evidence
 
+## Phase 4 · hierarchy and lifecycle
+
+Read [the schema](../apps/api/prisma/schema.prisma), [migration 0004](../apps/api/prisma/migrations/202612210004_documents/migration.sql), [resource service](../apps/api/src/resources.ts), [workspace controller](../apps/api/src/workspaces.ts) and [workspace UI](../apps/web/src/Workspaces.tsx). The disposable PostgreSQL tests exercise those paths directly.
+
+| Concept | How SyncHarbor applies it | Trade-off | Interview question |
+| --- | --- | --- | --- |
+| Hierarchical relational modeling and adjacency lists | A folder stores its optional parent in the same workspace, with one row per node. Documents point to folders. | Traversal requires queries or a bounded snapshot. Materialized paths, closure tables and nested sets trade write cost for specific reads. | How would moving a large subtree affect each representation? |
+| Recursive common table expressions | Parent validation uses a recursive CTE with an anchor row and repeated ancestor or child joins. | Recursion is bounded at nine observations to reject invalid trees. | What happens when a recursive query visits a cycle? |
+| Tree traversal and depth | Ancestors determine destination depth, descendants determine moved subtree height, and the UI groups folders by parent. | The maximum depth limits both database and rendering work. | Why check subtree height as well as destination depth? |
+| Cycle prevention | The server excludes the moved folder from its destination ancestry under the workspace lock. PostgreSQL rejects immediate self-parenting. | Serialized operations may wait behind unrelated workspace changes. | Why can two individually valid moves create a cycle when unlocked? |
+| Composite foreign keys and referential integrity | Parent references contain both workspace UUID and folder UUID. Deletes and identity changes are restricted. | Composite indexes take space and add validation work on changes. | Why is a single folder ID foreign key insufficient for tenant boundaries? |
+| Reversible archive and recovery | Timestamp and actor mark archived resources. Nonempty folder removal is refused, including independently archived children. Restore uses original location or root fallback. | Keeping archived records consumes storage and counts toward limits. Inherited deletion would require tracking ancestor state and independent tombstones. | How would a cascade restore avoid reviving independently deleted children? |
+| Stable resource IDs and generations | Routes are UUID based. Empty document generation 1 is created atomically, recovery increments the generation with a deferred FK. | Additional immutable lineage rows preserve attribution. The logical empty baseline still needs a Yjs checkpoint conversion. | Why should rename or move leave links and generation unchanged? |
+| Transaction isolation and concurrent mutations | The shared account/session then workspace fence orders authorization and changes; resource revisions detect stale confirmations. | Workspace-level locks serialize metadata traffic. Smaller locks increase deadlock and validation complexity. | How would you prove that a revoke racing a create is linearizable? |
+| Deadlock prevention and failure handling | All current resource operations acquire the existing fence in the same order. Database errors roll back events and data. | Contention may time out and require explicit refresh/retry. | Why should expensive external work happen outside the transaction? |
+| Indexing and execution plans | Workspace, parent, archive state, label and ID indexes support sibling lookup. Tests inspect PostgreSQL plans and measure calls. | Index writes and planner selectivity influence performance. | Why might PostgreSQL choose a sequential scan for a small folder table? |
+| N+1 prevention | The hierarchy snapshot uses two bounded collection reads. Client grouping derives breadcrumb paths and shared lists. | Whole-collection data transfer grows with workspace size. | When would keyset pagination improve this design? |
+| Resource-level authorization | Scope resource IDs under the live grant and verify action policy and lifecycle before access. | Every request incurs verification and fence cost. | How would a foreign resource identifier otherwise bypass the workspace route? |
+| Frontend tree rendering and accessible navigation | Nested labeled disclosures use native buttons and links with aria-expanded and aria-current. | Deep nesting must wrap and maintain reachable focus. | How can a keyboard user expand and navigate without drag-and-drop? |
+| Cache invalidation and confirmed mutations | Query keys partition account, session, workspace and grant. Refetch after confirmed mutation and broadcast hints. | Refetch adds latency but avoids rollback ambiguity. | How would an optimistic move be reconciled after a stale-revision response? |
+
 ## Phase 3 · follow a workspace grant
 
 Trace [workspaces.ts](../apps/api/src/workspaces.ts), [policy.ts](../apps/api/src/policy.ts), the [schema](../apps/api/prisma/schema.prisma), [migration](../apps/api/prisma/migrations/202612210003_workspaces/migration.sql), [workspace UI](../apps/web/src/Workspaces.tsx) and [integration tests](../tests/integration/workspaces.test.ts). The following questions support a local synthetic demonstration.

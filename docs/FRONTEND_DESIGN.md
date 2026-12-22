@@ -1,5 +1,11 @@
 # Product design · the working harbor
 
+## Phase 4 document workspace
+
+From an active workspace choose Documents. Stable hash routes use workspace UUID and folder/document UUID. The desktop workspace presents the existing space selector, nested disclosure navigation, breadcrumbs and a resource list with title and modification date. The document route shows creation and modification metadata and the Phase 5 editing boundary. The layout stacks at narrow widths, using existing appearance tokens and semantic controls. A context disclosure offers Rename, Move and Move to Trash, with modal confirmation and accessible form labels. Move choices disable known invalid destinations and include the reason. Creation disables New folder at depth eight. The recovery dialog previews the original folder or root fallback. Trash lists archived items and allows explicit recovery. Shared documents are those created by other workspace members.
+
+Queries use account, session, workspace, grant revision and resource collection keys. The shared list and document detail use the same authorized member display-name query as team settings for creator and modifier attribution. Removed or unavailable member names receive a generic label. A switch unmounts the old workspace, aborts historical queries and resets tree expansion. Mutations wait for server confirmation, invalidate queries and post a workspace-change hint to other open tabs. Active workspace reads recheck on focus and periodically. Errors hide unverified resource data. Viewer controls omit mutations, and the server independently enforces all permissions.
+
 ## Phase 3 implementation
 
 [Workspaces](../apps/web/src/Workspaces.tsx) use the shared identity visual system, native dialog and select controls, and the theme palette. The first-space prompt leads to creation with an Owner grant. A searchable selector shows real memberships and role labels, with a separate owner-only archived state. Selecting a workspace loads a live workspace shell, member list and permitted invitation list. The UI supports rename, role selection, invitation sharing, revocation, leave, removal, transfer, archive and reopen. Transfer asks for the password within its confirmation dialog.

@@ -5,7 +5,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Building2,
   Users,
@@ -14,6 +14,7 @@ import {
   Plus,
   ShieldCheck,
   ArrowRight,
+  FileText,
 } from "lucide-react";
 import type {
   AccountView,
@@ -27,6 +28,8 @@ import { api, Failure } from "./Identity";
 import { Button, Link, Input, Select, Modal, Confirm } from "./ui";
 import { Avatar } from "./pages";
 import { clearInvitation, pendingInvitation } from "./invitation";
+import DocumentsWorkspace from "./DocumentsWorkspace";
+import { prefix, field, useWorkspaceQuery, useActions } from "./workspace-data";
 import "./workspaces.css";
 
 const roleNames: Record<WorkspaceRole, string> = {
@@ -35,23 +38,6 @@ const roleNames: Record<WorkspaceRole, string> = {
   editor: "Editor",
   viewer: "Viewer",
 };
-const prefix = (account: AccountView) => [
-  "workspaces",
-  account.id,
-  account.sessionId,
-];
-const field = (form: HTMLFormElement, name: string) =>
-  String(new FormData(form).get(name) ?? "");
-const failure = (error: unknown) =>
-  error instanceof Failure && error.status === 409
-    ? "The workspace or membership changed. Refresh and try again."
-    : error instanceof Failure && [403, 404].includes(error.status)
-      ? "This action or resource is no longer available."
-      : error instanceof Failure && error.status === 422
-        ? "Check the supplied fields."
-        : error instanceof Failure && error.status === 429
-          ? "Too many attempts. Wait before retrying."
-          : "Unable to confirm this action. Refresh before retrying.";
 function canManage(actor: WorkspaceRole, target: WorkspaceRole) {
   return (
     target !== "owner" &&
@@ -74,85 +60,6 @@ function RoleOptions({ owner }: { owner: boolean }) {
     </>
   );
 }
-function useWorkspaceQuery<T>(
-  account: AccountView,
-  key: string[],
-  path: string,
-  enabled = true,
-) {
-  return useQuery({
-    queryKey: [...prefix(account), ...key],
-    queryFn: ({ signal }) => api<T>(path, "GET", { account, signal }),
-    enabled,
-    retry: false,
-    gcTime: 0,
-    refetchInterval: 10000,
-    networkMode: "always",
-    refetchOnMount: "always",
-  });
-}
-function useActions(account: AccountView, expired: () => void) {
-  const client = useQueryClient();
-  const alive = useRef(true);
-  const running = useRef(false);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
-  async function run<T>(
-    work: () => Promise<T>,
-    done: (value: T) => void,
-    text: string,
-  ) {
-    if (running.current) return;
-    running.current = true;
-    setBusy(true);
-    setMessage("");
-    setError("");
-    try {
-      const value = await work();
-      await client.invalidateQueries({ queryKey: prefix(account) });
-      if (typeof BroadcastChannel !== "undefined") {
-        const channel = new BroadcastChannel("syncharbor.workspaces");
-        channel.postMessage("changed");
-        channel.close();
-      }
-      if (alive.current) {
-        done(value);
-        setMessage(text);
-      }
-    } catch (e) {
-      await client.invalidateQueries({ queryKey: prefix(account) });
-      if (alive.current) {
-        if (e instanceof Failure && e.status === 401) expired();
-        else setError(failure(e));
-      }
-    } finally {
-      running.current = false;
-      if (alive.current) setBusy(false);
-    }
-  }
-  return {
-    busy,
-    run,
-    feedback: (
-      <>
-        <p role="alert" className="identity-error" hidden={!error}>
-          {error}
-        </p>
-        <p role="status" className="identity-notice">
-          {message}
-        </p>
-      </>
-    ),
-  };
-}
-
 export default function Workspaces({
   path,
   appearance,
@@ -207,6 +114,8 @@ export default function Workspaces({
         : null;
     if (identity)
       identity.onmessage = () => {
+        if (location.hash.startsWith("#/workspaces/"))
+          location.hash = "#/workspaces";
         clear("Checking session…");
         void verify();
       };
@@ -275,6 +184,7 @@ export default function Workspaces({
           key={account.sessionId}
           account={account}
           expired={expired}
+          path={path}
         />
       )}
     </div>
@@ -365,11 +275,16 @@ function InvitationAcceptance({
 function WorkspaceDashboard({
   account,
   expired,
+  path,
 }: {
   account: AccountView;
   expired: () => void;
+  path: string;
 }) {
-  const [selected, setSelected] = useState("");
+  const [, selected = "", section = "", resourceId = ""] = path.split("/");
+  function setSelected(id: string) {
+    location.hash = id ? "#/workspaces/" + id : "#/workspaces";
+  }
   const [create, setCreate] = useState(false);
   const [filter, setFilter] = useState("");
   const result = useWorkspaceQuery<WorkspaceView[]>(
@@ -472,7 +387,16 @@ function WorkspaceDashboard({
               </Link>
             )}
           </aside>
-          {active ? (
+          {active && section && !active.archivedAt ? (
+            <DocumentsWorkspace
+              key={account.sessionId + active.id + active.grantRevision}
+              account={account}
+              space={active}
+              expired={expired}
+              section={section}
+              resourceId={resourceId}
+            />
+          ) : active ? (
             <WorkspaceDetail
               key={account.sessionId + active.id + active.grantRevision}
               account={account}
@@ -530,6 +454,7 @@ type ConfirmAction = {
   body?: object;
   transfer?: boolean;
 };
+
 function WorkspaceDetail({
   account,
   space,
@@ -649,6 +574,14 @@ function WorkspaceDetail({
             {space.archivedAt ? " · Archived" : ""}
           </p>
         </div>
+        {!space.archivedAt && (
+          <Link
+            className="button primary"
+            href={"#/workspaces/" + space.id + "/documents"}
+          >
+            <FileText /> Documents
+          </Link>
+        )}
       </section>
       {feedback}
       {space.archivedAt ? (

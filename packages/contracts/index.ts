@@ -42,3 +42,24 @@ export type InvitationView = {
   expiresAt: string;
 };
 export type InvitationPreview = { name: string; role: WorkspaceRole };
+
+export type ResourceKind = "folder" | "document";
+export type ResourceView = {
+  id: string;
+  workspaceId: string;
+  kind: ResourceKind;
+  parentId: string | null;
+  name: string;
+  creatorId: string;
+  modifierId: string;
+  createdAt: string;
+  updatedAt: string;
+  revision: number;
+  archivedAt: string | null;
+  archivedById: string | null;
+  generation: number | null;
+};
+export type ResourceTree = {
+  folders: ResourceView[];
+  documents: ResourceView[];
+};

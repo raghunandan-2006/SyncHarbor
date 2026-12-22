@@ -152,6 +152,7 @@ async function run(mode, fresh = false, browserArgs = process.argv.slice(3)) {
         "migration_lock.toml",
         "202612190001_identity",
         "202612190002_sessions",
+        "202612210003_workspaces",
       ])
         cpSync(
           "apps/api/prisma/migrations/" + name,
@@ -170,6 +171,11 @@ async function run(mode, fresh = false, browserArgs = process.argv.slice(3)) {
       await owner.query(
         'INSERT INTO "Profile"("accountId","displayName") SELECT id,\'Upgrade fixture\' FROM "Account" WHERE email=\'upgrade@example.invalid\'',
       );
+      await owner.query(`
+        WITH space AS (INSERT INTO "Workspace"(name) VALUES ('Upgrade workspace') RETURNING id)
+        INSERT INTO "Membership"("workspaceId","accountId",role)
+        SELECT space.id,a.id,'owner' FROM space CROSS JOIN "Account" a WHERE a.email='upgrade@example.invalid'
+      `);
     }
     deploy(url);
     if (disposable) {
@@ -177,6 +183,16 @@ async function run(mode, fresh = false, browserArgs = process.argv.slice(3)) {
       if (
         (await owner.query('SELECT id FROM "Account"')).rowCount !==
         (fresh ? 0 : 1)
+      )
+        throw Error();
+      if (
+        !fresh &&
+        (
+          await owner.query(`
+        SELECT w.id FROM "Workspace" w JOIN "Membership" m ON m."workspaceId"=w.id
+        WHERE w.name='Upgrade workspace' AND m.role='owner'
+      `)
+        ).rowCount !== 1
       )
         throw Error();
       if (
@@ -192,7 +208,7 @@ async function run(mode, fresh = false, browserArgs = process.argv.slice(3)) {
     const result = await owner.query(
       'SELECT count(*)::int AS total FROM "_prisma_migrations" WHERE finished_at IS NOT NULL',
     );
-    if (result.rows[0].total !== 3) throw Error();
+    if (result.rows[0].total !== 4) throw Error();
     if (disposable && ["integration", "browser"].includes(process.argv[2])) {
       const browser = process.argv[2] === "browser";
       const args = browser

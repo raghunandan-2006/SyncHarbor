@@ -1,5 +1,7 @@
 # Security design and residual risk
 
+Phase 4 reuses verified session, Origin and CSRF guards, exact JSON-field validation, redacted correlation logs and live workspace grants. Resource creation has a per-account throttle and bounded collection capacity. Mutation events contain actor, workspace, action kind, target UUID and request ID, and commit inside the same transaction. Runtime can select and insert resource metadata and modify lifecycle, labels and parent columns, but cannot update identity/workspace/creator fields, modify generation history or delete any resources. The migration login owns schema changes. The API does not expose arbitrary event reads. See [Phase 4 evidence](PHASE_4.md).
+
 ## Phase 3 workspace controls
 
 All workspace requests derive account identity from the existing session guard. Scoped database queries and a transaction fence authorize access on current grants. The same target-role policy governs invitation creation, revocation, role changes and removal. Owner transfer requires the current password and repeats the credential revision check inside the transaction. PostgreSQL unique, foreign-key and deferred owner constraints reject inconsistent state. RLS is deferred, so a compromised runtime database credential can read the tables it has SELECT privileges on. The runtime cannot read or modify WorkspaceEvent rows beyond permitted inserts.

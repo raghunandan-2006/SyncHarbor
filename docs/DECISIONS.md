@@ -1,5 +1,22 @@
 # Decision record and compatibility review
 
+## Phase 4 · document organization and recovery
+
+| Decision | Rationale and alternatives |
+| --- | --- |
+| Adjacency-list folders with composite parent foreign keys | One edge per folder, same-tenant enforcement in PostgreSQL, bounded recursive validation. Materialized paths require rewriting descendants, closure tables multiply edges, and nested sets require interval maintenance. Eight levels and the local workload favor the simpler representation. |
+| Existing workspace lock for hierarchy and lifecycle commands | Serializes concurrent moves, archive, grant changes and creation across requests. This can increase contention under high activity. Measure before considering finer fences. No Redis or additional locking service needed. |
+| Reversible archive, empty-folder rule | Preserves independently archived children and their attribution. The approved transaction rule counts archived children and refuses nonempty removal. No additional cascade marker or permanent deletion is needed. Recovery uses the current original parent or the root. |
+| Immutable empty generation records | Each document starts at head zero, and recovery increments generation within the same commit. The logical empty marker has no rich-text dependency. Phase 5 must migrate to validated Yjs checkpoint bytes and verify populated recovery. |
+| Bounded metadata tree | Cap workspace collections at 500 folders and 2,000 documents including Trash. Two indexed queries return a full authorized snapshot, supporting client breadcrumbs, disclosure rendering and shared filtering. Large collections consume bandwidth and memory. Pagination can be added when evidence requires larger workspaces. |
+| Confirmed frontend mutations | Keep server authority and query invalidation, with no optimistic mutation queue. In-memory queries partition by session and grant, with cross-tab hints and polling. |
+
+The Phase 4 feature implementation uses the existing dependency set. No additional services or expenditure were introduced.
+
+On 22 December, both the full and production-graph npm audits reported the newly updated [mysql2 advisory GHSA-f763-mv98-7rv9](https://github.com/advisories/GHSA-f763-mv98-7rv9). The installed 3.24.4 driver was a transitive dependency of Prisma 7.10.1. The affected path requires a MySQL connection with a specific SQL mode. SyncHarbor's Prisma schema and runtime use PostgreSQL with the pg adapter, and no application code imports mysql2. The automatic audit fix proposed a breaking Prisma downgrade to 6.19.3, which would jeopardize the tested migration and ESM baseline.
+
+The user explicitly approved installation of a narrowly scoped override from Prisma 7.10.1 to mysql2 3.25.0. The first strict install recognized the override but retained the previous locked package. A targeted `npm update mysql2 --ignore-scripts --strict-peer-deps --fund=false` applied the patch and removed its now-unused named-placeholders dependency. No other package version changed. The patched graph reports 0 vulnerabilities in both audits and `npm ls mysql2 prisma` resolves the intended versions without invalid peers. See [Phase 4 verification](PHASE_4.md) for the rerun results. Cost ₹0.
+
 ## Phase 3 addendum · 2026-12-21
 
 | ID | Choice | Evidence and trade-off |

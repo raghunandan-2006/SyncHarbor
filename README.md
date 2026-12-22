@@ -2,7 +2,7 @@
 
 **An offline-first collaborative workspace for small teams.** A team can plan a release, co-edit a brief, lose connectivity, and return to a shared document without guessing where its changes were saved.
 
-**Phase 3 · local review gate.** [Workspace access](docs/PHASE_3.md) adds real PostgreSQL workspaces, invitations and memberships to [identity and account safety](docs/PHASE_2.md). The [Phase 1 preview](docs/PHASE_1.md) still displays synthetic, read-only documents and tasks. Human visual acceptance is pending. The collaboration story below describes the longer-term goal.
+**Phase 4 · local review gate.** [Document organization and recovery](docs/PHASE_4.md) adds persistent folder and document metadata to [workspace access](docs/PHASE_3.md) and [identity and account safety](docs/PHASE_2.md). The [Phase 1 preview](docs/PHASE_1.md) still displays synthetic, read-only documents and tasks. Rich-text editing is planned for Phase 5. Human visual acceptance is pending.
 
 ## Local use
 
@@ -18,7 +18,7 @@ node --version
 node $syncNpm --version
 ```
 
-Check that 4317 and 4318 are free and that 55473 and 55474 are free or belong to the two SyncHarbor containers. This workspace already has credentials, dependencies and volumes. Start the existing resources and run the development server.
+Check that 4317 and 4318 are free and that 55473 and 55474 are free or belong to the two SyncHarbor containers. This workspace already has credentials, dependencies and volumes. The Phase 4 review uses disposable test databases. The existing persistent databases require the additive fourth migration before the development UI can demonstrate Phase 4. After authorizing that local schema deployment, start the existing resources and run the development server.
 
 ```powershell
 docker compose --env-file .env -f infra/compose.yml ps -a
@@ -55,6 +55,14 @@ Use a fresh browser profile on a trusted machine. If 4317 or 4318 is already occ
 
 Invitations are 24-hour bearer links under the approved design. Share only with the intended person. Email delivery, email-verified recipient binding, document collaboration and offline copies remain deferred.
 
+### Synthetic document demonstration
+
+1. Create or choose an active workspace and select Documents. Create a folder at the root, open it and create a nested folder. Expand its parent in the folder tree and follow the breadcrumbs.
+2. Create a document in the nested folder. Open its metadata route, rename it and move it to the root using Actions. Reload the route to confirm the same document identifier.
+3. Move the document to Trash, open Trash and restore it. An empty folder can also be archived and restored. A folder with children, including archived children, must retain its hierarchy.
+4. In a second synthetic account, accept a Viewer invitation and inspect the document metadata and navigation. The server rejects Viewer mutations and hides Trash.
+5. Review the local gallery at `.review/phase-4/index.html` after browser verification. Document content editing arrives in Phase 5. Use only synthetic metadata.
+
 ### Fresh checkout only
 
 With the Node version from .nvmrc, npm 11.21.3, Docker Compose and unoccupied resources, run these commands at the root. Use `npm` directly on a shell with Node 24 active. Initialization refuses to replace an existing .env. Browser installation needs a local cache path as above on Windows.
@@ -70,7 +78,7 @@ npm run dev
 
 ### Local checks
 
-Keep both databases available after setup. Leave 4417 and 4418 free for Playwright. The test wrappers migrate disposable databases on the test cluster only. Use the local npm CLI above by substituting `node $syncNpm` for `npm` on this machine. The build produces the browser assets scanned by the secret check.
+Keep the existing SyncHarbor test database container available. Leave 4417 and 4418 free for Playwright. The test wrappers migrate disposable databases on the test cluster only and can verify Phase 4 before the persistent schema deployment. Use the local npm CLI above by substituting `node $syncNpm` for `npm` on this machine. The build produces the browser assets scanned by the secret check.
 
 ```sh
 npm run format:check

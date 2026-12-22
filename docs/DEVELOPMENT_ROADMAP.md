@@ -1,6 +1,6 @@
 # Development roadmap and review gates
 
-**Current stop · [P3 review](PHASE_3.md).** P3 implementation was explicitly authorized. Earlier human visual acceptance is pending. Wait for separate P4 approval. The approved phase order and exit criteria below are unchanged. Obtain approval for consequential installs, provisioning and publishing. Each phase includes UI, accessibility, errors, security, migrations, tests and documentation.
+**Current stop · [P4 review](PHASE_4.md).** P4 implementation was explicitly authorized. Earlier human visual acceptance is pending. Wait for separate P5 approval. The approved phase order and exit criteria below are unchanged. Obtain approval for consequential installs, provisioning and publishing. Each phase includes UI, accessibility, errors, security, migrations, tests and documentation.
 
 ## Traceability
 

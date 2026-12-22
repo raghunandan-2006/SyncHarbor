@@ -9,6 +9,8 @@ import type {
   WorkspaceView,
   MemberView,
   InvitationView,
+  ResourceView,
+  ResourceTree,
 } from "@syncharbor/contracts";
 import { createApp } from "../../apps/api/dist/app.js";
 import { databaseConfig } from "../../apps/api/dist/database.js";
@@ -140,6 +142,7 @@ beforeAll(async () => {
   await join(admin, team, editor, "editor");
   await join(admin, team, viewer, "viewer");
 }, 30000);
+
 afterAll(async () => {
   await app?.close();
   await runtime?.end();
@@ -718,4 +721,815 @@ test("warm local workspace latency and query counts", async () => {
       (node["Index Name"] ?? node.Plans?.[0]?.["Index Name"] ?? "") +
       "\n",
   );
+}, 30000);
+
+function resources(space: WorkspaceView, kind: "folders" | "documents") {
+  return path(space) + "/" + kind;
+}
+function createItem(
+  actor: Actor,
+  space: WorkspaceView,
+  kind: "folders" | "documents",
+  name: string,
+  parentId = "",
+) {
+  return actor.json<ResourceView>(
+    resources(space, kind),
+    "POST",
+    { name, parentId },
+    201,
+  );
+}
+const itemPath = (space: WorkspaceView, item: ResourceView) =>
+  resources(space, item.kind === "folder" ? "folders" : "documents") +
+  "/" +
+  item.id;
+const change = (
+  actor: Actor,
+  space: WorkspaceView,
+  item: ResourceView,
+  parentId: string,
+  name = item.name,
+) =>
+  actor.request(itemPath(space, item), "PATCH", {
+    name,
+    parentId,
+    revision: String(item.revision),
+  });
+const transition = (
+  actor: Actor,
+  space: WorkspaceView,
+  item: ResourceView,
+  action: "archive" | "recover",
+) =>
+  actor.request(itemPath(space, item) + "/" + action, "POST", {
+    revision: String(item.revision),
+  });
+
+test("nested resources, stable IDs, lifecycle, and scoped listings", async () => {
+  const space = await owner.create("Document team");
+  const folder = await createItem(owner, space, "folders", "Planning");
+  const nested = await createItem(owner, space, "folders", "Launch", folder.id);
+  const doc = await createItem(owner, space, "documents", "Brief", nested.id);
+  expect(doc.generation).toBe(1);
+  expect(doc).toMatchObject({
+    creatorId: owner.account.id,
+    modifierId: owner.account.id,
+    workspaceId: space.id,
+    archivedAt: null,
+    archivedById: null,
+  });
+  expect(doc.createdAt).toBe(doc.updatedAt);
+  expect(
+    (
+      await owner.request(resources(space, "documents"), "POST", {
+        name: "   ",
+        parentId: "",
+      })
+    ).status,
+  ).toBe(422);
+  expect(
+    (
+      await owner.request(resources(space, "folders"), "POST", {
+        name: "x".repeat(65),
+        parentId: "",
+      })
+    ).status,
+  ).toBe(422);
+  expect(
+    (await owner.json<ResourceTree>(path(space) + "/tree")).folders.map(
+      (x) => x.id,
+    ),
+  ).toContain(nested.id);
+  expect((await owner.json<ResourceView>(itemPath(space, doc))).parentId).toBe(
+    nested.id,
+  );
+  expect(
+    (await owner.json<ResourceView[]>(resources(space, "documents"))).map(
+      (item) => item.id,
+    ),
+  ).toEqual([doc.id]);
+  const renamedFolder = await change(
+    owner,
+    space,
+    nested,
+    "",
+    "  Cafe\u0301  ",
+  );
+  expect(renamedFolder.status).toBe(200);
+  expect(await renamedFolder.json()).toMatchObject({
+    id: nested.id,
+    parentId: null,
+    name: "Café",
+    revision: 2,
+  });
+  expect((await owner.json<ResourceView>(itemPath(space, doc))).parentId).toBe(
+    nested.id,
+  );
+  let reply = await change(owner, space, doc, folder.id, "Updated brief");
+  expect(reply.status).toBe(200);
+  const moved: ResourceView = await reply.json();
+  expect(moved).toMatchObject({
+    id: doc.id,
+    name: "Updated brief",
+    parentId: folder.id,
+    revision: 2,
+    creatorId: doc.creatorId,
+    createdAt: doc.createdAt,
+  });
+  expect((await change(owner, space, doc, "")).status).toBe(409);
+  expect((await transition(owner, space, folder, "archive")).status).toBe(409);
+  reply = await transition(owner, space, moved, "archive");
+  expect(reply.status).toBe(201);
+  const archived: ResourceView = await reply.json();
+  expect(archived).toMatchObject({
+    archivedById: owner.account.id,
+    parentId: folder.id,
+    generation: 1,
+  });
+  expect((await owner.request(itemPath(space, doc))).status).toBe(404);
+  expect((await change(owner, space, archived, "")).status).toBe(404);
+  expect(
+    (await owner.json<ResourceTree>(path(space) + "/tree")).documents,
+  ).toEqual([]);
+  expect(
+    (await owner.json<ResourceTree>(path(space) + "/trash")).documents[0]?.id,
+  ).toBe(doc.id);
+  expect((await transition(owner, space, folder, "archive")).status).toBe(409);
+  reply = await transition(owner, space, archived, "recover");
+  expect(reply.status).toBe(201);
+  expect(await reply.json()).toMatchObject({
+    id: doc.id,
+    generation: 2,
+    parentId: folder.id,
+    archivedAt: null,
+  });
+  expect(
+    (
+      await migration.query(
+        'SELECT number,baseline,"headSequence" FROM "DocumentGeneration" WHERE "documentId"=$1 ORDER BY number',
+        [doc.id],
+      )
+    ).rows,
+  ).toEqual([
+    { number: 1, baseline: "empty", headSequence: "0" },
+    { number: 2, baseline: "empty", headSequence: "0" },
+  ]);
+  expect(
+    (
+      await migration.query(
+        'SELECT kind FROM "WorkspaceEvent" WHERE "workspaceId"=$1 AND "targetId"=$2',
+        [space.id, doc.id],
+      )
+    ).rows.map((x) => x.kind),
+  ).toEqual(
+    expect.arrayContaining([
+      "document_created",
+      "document_renamed",
+      "document_moved",
+      "document_archived",
+      "document_recovered",
+    ]),
+  );
+  expect(
+    (
+      await migration.query(
+        'SELECT kind FROM "WorkspaceEvent" WHERE "workspaceId"=$1 AND "targetId"=$2',
+        [space.id, nested.id],
+      )
+    ).rows.map((row) => row.kind),
+  ).toEqual(
+    expect.arrayContaining([
+      "folder_created",
+      "folder_renamed",
+      "folder_moved",
+    ]),
+  );
+});
+
+test("depth eight, invalid parents, cross-tenant FK, and reciprocal move race", async () => {
+  const space = await owner.create("Tree rules");
+  const other = await outsider.create("Foreign folders");
+  const foreignFolder = await createItem(outsider, other, "folders", "Foreign");
+  expect(
+    (
+      await owner.request(resources(space, "documents"), "POST", {
+        name: "Foreign parent",
+        parentId: foreignFolder.id,
+      })
+    ).status,
+  ).toBe(409);
+  expect(
+    (
+      await owner.request(resources(space, "folders"), "POST", {
+        name: "Invalid",
+        parentId: randomUUID(),
+      })
+    ).status,
+  ).toBe(409);
+  expect(
+    (
+      await owner.request(resources(space, "folders"), "POST", {
+        name: "Invalid",
+        parentId: "invalid",
+      })
+    ).status,
+  ).toBe(422);
+  let parent = "";
+  const chain: ResourceView[] = [];
+  for (let i = 1; i <= 8; i++) {
+    const next = await createItem(
+      owner,
+      space,
+      "folders",
+      "Depth " + i,
+      parent,
+    );
+    chain.push(next);
+    parent = next.id;
+  }
+  expect(
+    (
+      await owner.request(resources(space, "folders"), "POST", {
+        name: "Depth nine",
+        parentId: parent,
+      })
+    ).status,
+  ).toBe(409);
+  const deepDocument = await createItem(
+    owner,
+    space,
+    "documents",
+    "Depth eight document",
+    parent,
+  );
+  const a = await createItem(owner, space, "folders", "A");
+  const b = await createItem(owner, space, "folders", "B");
+  expect((await change(owner, space, chain[0]!, a.id)).status).toBe(409);
+  expect((await change(owner, space, chain[0]!, chain[7]!.id)).status).toBe(
+    409,
+  );
+  expect(
+    (await change(owner, space, deepDocument, foreignFolder.id)).status,
+  ).toBe(409);
+  expect((await change(owner, space, a, a.id)).status).toBe(409);
+  await join(owner, space, editor, "editor");
+  const outcomes = await Promise.all([
+    change(owner, space, a, b.id),
+    change(editor, space, b, a.id),
+  ]);
+  expect(outcomes.map((r) => r.status).sort()).toEqual([200, 409]);
+  const result = await owner.json<ResourceTree>(path(space) + "/tree");
+  const aa = result.folders.find((x) => x.id === a.id)!;
+  const bb = result.folders.find((x) => x.id === b.id)!;
+  expect(aa.parentId === b.id && bb.parentId === a.id).toBe(false);
+  await expect(
+    runtime.query('UPDATE "Document" SET "parentId"=$1 WHERE id=$2', [
+      foreignFolder.id,
+      deepDocument.id,
+    ]),
+  ).rejects.toMatchObject({ code: "23503" });
+  await expect(
+    runtime.query('UPDATE "Folder" SET "parentId"=$1 WHERE id=$2', [
+      foreignFolder.id,
+      a.id,
+    ]),
+  ).rejects.toMatchObject({ code: "23503" });
+  await expect(
+    runtime.query('UPDATE "Folder" SET "parentId"=id WHERE id=$1', [a.id]),
+  ).rejects.toMatchObject({ code: "23514" });
+});
+
+test("role ceilings, direct IDs, archived workspace and revoked grants", async () => {
+  const space = await owner.create("Resource authorization");
+  await join(owner, space, admin, "administrator");
+  await join(owner, space, editor, "editor");
+  await join(owner, space, viewer, "viewer");
+  const folder = await createItem(
+    admin,
+    space,
+    "folders",
+    "Administrator folder",
+  );
+  const doc = await createItem(
+    editor,
+    space,
+    "documents",
+    "Editor document",
+    folder.id,
+  );
+  expect((await viewer.request(itemPath(space, doc))).status).toBe(200);
+  expect((await viewer.request(itemPath(space, folder))).status).toBe(200);
+  for (const kind of ["folders", "documents"] as const) {
+    expect(
+      (
+        await viewer.request(resources(space, kind), "POST", {
+          name: "Denied",
+          parentId: "",
+        })
+      ).status,
+    ).toBe(403);
+    expect((await viewer.request(resources(space, kind))).status).toBe(200);
+  }
+  expect((await change(viewer, space, folder, "", "Denied")).status).toBe(403);
+  expect((await transition(viewer, space, folder, "archive")).status).toBe(403);
+  expect((await viewer.request(path(space) + "/trash")).status).toBe(403);
+  expect((await change(viewer, space, doc, "")).status).toBe(403);
+  expect((await transition(viewer, space, doc, "archive")).status).toBe(403);
+  expect((await outsider.request(itemPath(space, doc))).status).toBe(404);
+  expect((await outsider.request(itemPath(foreign, doc))).status).toBe(404);
+  expect((await outsider.request(itemPath(foreign, folder))).status).toBe(404);
+  expect((await outsider.request(path(space) + "/trash")).status).toBe(404);
+  expect(
+    (
+      await owner.request(resources(space, "documents"), "POST", {
+        name: "Mass assignment",
+        parentId: "",
+        creatorId: viewer.account.id,
+      })
+    ).status,
+  ).toBe(422);
+  const edited = await change(
+    admin,
+    space,
+    doc,
+    folder.id,
+    "Administrator update",
+  );
+  expect(edited.status).toBe(200);
+  const editedDoc: ResourceView = await edited.json();
+  expect(editedDoc).toMatchObject({
+    creatorId: editor.account.id,
+    modifierId: admin.account.id,
+  });
+  const deletedDoc: ResourceView = await (
+    await transition(editor, space, editedDoc, "archive")
+  ).json();
+  expect((await transition(viewer, space, deletedDoc, "recover")).status).toBe(
+    403,
+  );
+  expect((await transition(owner, space, deletedDoc, "recover")).status).toBe(
+    201,
+  );
+  const grant = await member(owner, space, editor);
+  expect(
+    (
+      await owner.request(
+        path(space) + "/members/" + editor.account.id,
+        "DELETE",
+        { revision: String(grant.revision) },
+      )
+    ).status,
+  ).toBe(204);
+  expect((await editor.request(itemPath(space, doc))).status).toBe(404);
+  expect((await change(editor, space, doc, "")).status).toBe(404);
+  expect((await owner.request(path(space) + "/archive", "POST")).status).toBe(
+    204,
+  );
+  expect((await owner.request(path(space) + "/tree")).status).toBe(403);
+  expect((await owner.request(path(space) + "/trash")).status).toBe(403);
+  expect((await owner.request(itemPath(space, doc))).status).toBe(403);
+  expect(
+    (
+      await owner.request(resources(space, "documents"), "POST", {
+        name: "Archived",
+        parentId: "",
+      })
+    ).status,
+  ).toBe(403);
+});
+
+test("empty folder recovery, independently archived children and original parent fallback", async () => {
+  const space = await owner.create("Recovery");
+  const first = await createItem(owner, space, "folders", "Empty");
+  const archive = await transition(owner, space, first, "archive");
+  expect(archive.status).toBe(201);
+  const deleted: ResourceView = await archive.json();
+  expect(
+    (
+      await owner.request(resources(space, "documents"), "POST", {
+        name: "Invalid archived parent",
+        parentId: first.id,
+      })
+    ).status,
+  ).toBe(409);
+  expect((await transition(owner, space, deleted, "recover")).status).toBe(201);
+  const duplicate = await createItem(owner, space, "folders", "Empty");
+  expect(duplicate.id).not.toBe(first.id);
+  const viaDelete = await owner.request(itemPath(space, duplicate), "DELETE", {
+    revision: String(duplicate.revision),
+  });
+  expect(viaDelete.status).toBe(200);
+  expect((await viaDelete.json()).archivedAt).toBeTruthy();
+  const parent = await createItem(owner, space, "folders", "Original");
+  const child = await createItem(
+    owner,
+    space,
+    "documents",
+    "Independent",
+    parent.id,
+  );
+  const archived: ResourceView = await (
+    await transition(owner, space, child, "archive")
+  ).json();
+  expect((await transition(owner, space, parent, "archive")).status).toBe(409);
+  // Simulate legacy data with an unavailable parent through the migration role.
+  await migration.query(
+    'UPDATE "Folder" SET "archivedAt"=now(),"archivedById"=$1 WHERE id=$2',
+    [owner.account.id, parent.id],
+  );
+  const recovered: ResourceView = await (
+    await transition(owner, space, archived, "recover")
+  ).json();
+  expect(recovered).toMatchObject({
+    id: child.id,
+    parentId: null,
+    generation: 2,
+  });
+  expect(
+    (await owner.json<ResourceTree>(path(space) + "/trash")).folders.map(
+      (x) => x.id,
+    ),
+  ).toContain(parent.id);
+});
+
+test("creation and moves racing folder archive preserve hierarchy", async () => {
+  const space = await owner.create("Hierarchy races");
+  await join(owner, space, editor, "editor");
+  const folder = await createItem(owner, space, "folders", "Race parent");
+  const outcomes = await Promise.all([
+    owner.request(resources(space, "documents"), "POST", {
+      name: "Racing document",
+      parentId: folder.id,
+    }),
+    transition(editor, space, folder, "archive"),
+  ]);
+  expect(outcomes.map((x) => x.status).sort()).toEqual([201, 409]);
+  const target = await createItem(owner, space, "folders", "Move target");
+  const doc = await createItem(owner, space, "documents", "Move race");
+  const moved = await Promise.all([
+    change(owner, space, doc, target.id),
+    transition(editor, space, target, "archive"),
+  ]);
+  expect(moved.map((x) => x.status).sort()).toEqual(
+    moved[0]!.status === 200 ? [200, 409] : [201, 409],
+  );
+  const invalid = await migration.query(
+    'SELECT d.id FROM "Document" d JOIN "Folder" f ON f.id=d."parentId" WHERE d."workspaceId"=$1 AND d."archivedAt" IS NULL AND f."archivedAt" IS NOT NULL',
+    [space.id],
+  );
+  expect(invalid.rowCount).toBe(0);
+});
+
+test("document mutation rollback and narrow PostgreSQL privileges", async () => {
+  const space = await owner.create("Resource rollback");
+  await migration.query(`CREATE FUNCTION fail_resource_event() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN IF NEW.kind='document_created' THEN RAISE EXCEPTION 'injected failure'; END IF; RETURN NEW; END $$;
+    CREATE TRIGGER resource_failure BEFORE INSERT ON "WorkspaceEvent" FOR EACH ROW EXECUTE FUNCTION fail_resource_event()`);
+  try {
+    expect(
+      (
+        await owner.request(resources(space, "documents"), "POST", {
+          name: "Rollback",
+          parentId: "",
+        })
+      ).status,
+    ).toBe(500);
+    expect(
+      (
+        await migration.query(
+          'SELECT id FROM "Document" WHERE "workspaceId"=$1',
+          [space.id],
+        )
+      ).rowCount,
+    ).toBe(0);
+  } finally {
+    await migration.query(
+      'DROP TRIGGER resource_failure ON "WorkspaceEvent"; DROP FUNCTION fail_resource_event()',
+    );
+  }
+  for (const sql of [
+    'DELETE FROM "Folder" WHERE false',
+    'DELETE FROM "Document" WHERE false',
+    'UPDATE "Document" SET "workspaceId"="workspaceId" WHERE false',
+    'UPDATE "DocumentGeneration" SET baseline=baseline WHERE false',
+    'ALTER TABLE "Folder" ADD COLUMN forbidden int',
+  ])
+    await expect(runtime.query(sql)).rejects.toMatchObject({ code: "42501" });
+});
+
+test("grant revocation, archive, restore and competing revisions serialize with resource commands", async () => {
+  const space = await owner.create("Lifecycle contention");
+  await join(owner, space, editor, "editor");
+  const doc = await createItem(owner, space, "documents", "Original");
+  const changes = await Promise.all([
+    change(owner, space, doc, "", "First"),
+    change(editor, space, doc, "", "Second"),
+  ]);
+  expect(changes.map((r) => r.status).sort()).toEqual([200, 409]);
+  const current = await owner.json<ResourceView>(itemPath(space, doc));
+  const archived = await transition(owner, space, current, "archive");
+  const deleted: ResourceView = await archived.json();
+  const restores = await Promise.all([
+    transition(owner, space, deleted, "recover"),
+    transition(editor, space, deleted, "recover"),
+  ]);
+  expect(restores.map((r) => r.status).sort()).toEqual([201, 404]);
+  expect(
+    (await owner.json<ResourceView>(itemPath(space, doc))).generation,
+  ).toBe(2);
+  const restored = await owner.json<ResourceView>(itemPath(space, doc));
+  const racing = await Promise.all([
+    transition(owner, space, restored, "archive"),
+    transition(editor, space, restored, "recover"),
+  ]);
+  expect(racing[0]!.status).toBe(201);
+  expect([404, 409]).toContain(racing[1]!.status);
+  expect((await owner.request(itemPath(space, doc))).status).toBe(404);
+  const folder = await createItem(owner, space, "folders", "Restore race");
+  const archivedFolder: ResourceView = await (
+    await transition(owner, space, folder, "archive")
+  ).json();
+  const restoreRace = await Promise.all([
+    transition(owner, space, archivedFolder, "recover"),
+    editor.request(resources(space, "documents"), "POST", {
+      name: "Racing child",
+      parentId: folder.id,
+    }),
+  ]);
+  expect(restoreRace[0]!.status).toBe(201);
+  expect([201, 409]).toContain(restoreRace[1]!.status);
+  const grant = await member(owner, space, editor);
+  await migration.query("BEGIN");
+  await migration.query('SELECT id FROM "Workspace" WHERE id=$1 FOR UPDATE', [
+    space.id,
+  ]);
+  const revokeRace = [
+    owner.request(path(space) + "/members/" + editor.account.id, "DELETE", {
+      revision: String(grant.revision),
+    }),
+    editor.request(resources(space, "documents"), "POST", {
+      name: "Revocation race",
+      parentId: "",
+    }),
+  ];
+  try {
+    const until = Date.now() + 600;
+    while (Date.now() < until) {
+      const waiting = await migration.query(
+        "SELECT count(*)::int n FROM pg_locks WHERE NOT granted",
+      );
+      if (waiting.rows[0].n >= 2) break;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  } finally {
+    await migration.query("COMMIT");
+  }
+  const revoke = await Promise.all(revokeRace);
+  expect(revoke[0]!.status).toBe(204);
+  expect([201, 404]).toContain(revoke[1]!.status);
+  expect((await editor.request(path(space) + "/tree")).status).toBe(404);
+  const archiveRace = await Promise.all([
+    owner.request(path(space) + "/archive", "POST"),
+    owner.request(resources(space, "documents"), "POST", {
+      name: "Archive race",
+      parentId: "",
+    }),
+  ]);
+  expect(archiveRace[0]!.status).toBe(204);
+  expect([201, 403]).toContain(archiveRace[1]!.status);
+  expect((await owner.request(path(space) + "/tree")).status).toBe(403);
+});
+
+test("warm metadata timings and query plans on a synthetic 100-folder 1000-document collection", async () => {
+  const space = await owner.create("Resource benchmark");
+  await migration.query(
+    `
+    INSERT INTO "Folder"("workspaceId",name,"creatorId","modifierId")
+    SELECT $1,'Synthetic folder '||n,$2,$2 FROM generate_series(1,100) n
+  `,
+    [space.id, owner.account.id],
+  );
+  await migration.query(
+    `
+    WITH folders AS (SELECT id,row_number() OVER (ORDER BY id) n FROM "Folder" WHERE "workspaceId"=$1)
+    UPDATE "Folder" f SET "parentId"=p.id FROM folders c JOIN folders p ON p.n=(c.n-1)/10
+    WHERE f.id=c.id AND c.n>10
+  `,
+    [space.id],
+  );
+  await migration.query(
+    `
+    WITH folders AS (SELECT id,row_number() OVER (ORDER BY id) n FROM "Folder" WHERE "workspaceId"=$1),
+    docs AS (INSERT INTO "Document"("workspaceId","parentId",title,"creatorId","modifierId")
+      SELECT $1,f.id,'Synthetic document '||g.n,$2,$2 FROM generate_series(1,1000) g(n) JOIN folders f ON f.n=(g.n%100)+1 RETURNING id)
+    INSERT INTO "DocumentGeneration"("documentId",number,"creatorId") SELECT id,1,$2 FROM docs
+  `,
+    [space.id, owner.account.id],
+  );
+  const sample = await createItem(owner, space, "folders", "Sample folder");
+  const destination = await createItem(owner, space, "folders", "Destination");
+  let folder = sample;
+  let doc = await createItem(owner, space, "documents", "Sample document");
+  let archived: ResourceView;
+  const operations: Record<string, (i: number) => Promise<unknown>> = {
+    documents: () => owner.json(resources(space, "documents")),
+    folders: () => owner.json(resources(space, "folders")),
+    tree: () => owner.json(path(space) + "/tree"),
+    breadcrumb: async () => {
+      const t = await owner.json<ResourceTree>(path(space) + "/tree");
+      const byId = new Map(t.folders.map((f) => [f.id, f]));
+      let id = t.folders.find((f) => f.parentId)?.id;
+      const chain: string[] = [];
+      while (id && chain.length < 8) {
+        const folder = byId.get(id)!;
+        chain.unshift(folder.name);
+        id = folder.parentId ?? undefined;
+      }
+      expect(chain.length).toBeGreaterThan(1);
+    },
+    create: (i) => createItem(owner, space, "documents", "Timing " + i),
+    move: async (i) => {
+      const result = await change(
+        owner,
+        space,
+        folder,
+        i % 2 ? "" : destination.id,
+      );
+      expect(result.status).toBe(200);
+      folder = await result.json();
+    },
+    archive: async () => {
+      const a = await transition(owner, space, doc, "archive");
+      expect(a.status).toBe(201);
+      archived = await a.json();
+    },
+    recover: async () => {
+      const r = await transition(owner, space, archived, "recover");
+      expect(r.status).toBe(201);
+      doc = await r.json();
+    },
+  };
+  const samples = new Map<string, { times: number[]; queries: number }>();
+  for (let i = 0; i < 10; i++)
+    for (const [name, operation] of Object.entries(operations)) {
+      const entry = samples.get(name) ?? { times: [], queries: 0 };
+      const original = pg.Client.prototype.query;
+      pg.Client.prototype.query = new Proxy(original, {
+        apply(target, self, args) {
+          entry.queries++;
+          return Reflect.apply(target, self, args);
+        },
+      });
+      try {
+        const before = performance.now();
+        await operation(i);
+        entry.times.push(performance.now() - before);
+      } finally {
+        pg.Client.prototype.query = original;
+      }
+      samples.set(name, entry);
+    }
+  for (const [name, { times, queries }] of samples) {
+    times.sort((a, b) => a - b);
+    process.stdout.write(
+      "resource " +
+        name +
+        " n=10 median=" +
+        ((times[4]! + times[5]!) / 2).toFixed(1) +
+        "ms p95=" +
+        times[9]!.toFixed(1) +
+        "ms pg calls=" +
+        queries +
+        "\n",
+    );
+  }
+  await migration.query('ANALYZE "Folder"; ANALYZE "Document"');
+  const populated = (
+    await migration.query(
+      'SELECT d."parentId" FROM "Document" d JOIN "Folder" f ON f.id=d."parentId" AND f."workspaceId"=d."workspaceId" WHERE d."workspaceId"=$1 AND f."parentId" IS NOT NULL LIMIT 1',
+      [space.id],
+    )
+  ).rows[0].parentId;
+  const rootFolder = (
+    await migration.query(
+      'SELECT id FROM "Folder" WHERE "workspaceId"=$1 AND "parentId" IS NULL AND name LIKE \'Synthetic folder%\' LIMIT 1',
+      [space.id],
+    )
+  ).rows[0].id;
+  type Plan = {
+    "Node Type": string;
+    "Index Name"?: string;
+    "Actual Rows": number;
+    Plans?: Plan[];
+  };
+  function summarizePlan(node: Plan): string {
+    return (
+      node["Node Type"] +
+      (node["Index Name"] ? " " + node["Index Name"] : "") +
+      " (" +
+      node["Actual Rows"] +
+      " rows)" +
+      (node.Plans ? " → " + node.Plans.map(summarizePlan).join(" / ") : "")
+    );
+  }
+  for (const [table, query, params] of [
+    [
+      "root folders",
+      'SELECT * FROM "Folder" WHERE "workspaceId"=$1 AND "parentId" IS NULL AND "archivedAt" IS NULL ORDER BY name,id',
+      [space.id],
+    ],
+    [
+      "document siblings",
+      'SELECT * FROM "Document" WHERE "workspaceId"=$1 AND "parentId"=$2 AND "archivedAt" IS NULL ORDER BY title,id',
+      [space.id, populated],
+    ],
+    [
+      "all documents",
+      'SELECT * FROM "Document" WHERE "workspaceId"=$1 AND "archivedAt" IS NULL ORDER BY title,id LIMIT 2000',
+      [space.id],
+    ],
+    [
+      "ancestors",
+      `WITH RECURSIVE ancestors AS (
+        SELECT id,"parentId","archivedAt",1 AS depth FROM "Folder" WHERE "workspaceId"=$1 AND id=$2
+        UNION ALL SELECT f.id,f."parentId",f."archivedAt",a.depth+1 FROM "Folder" f
+        JOIN ancestors a ON f.id=a."parentId" WHERE f."workspaceId"=$1 AND a.depth<9
+      ) SELECT * FROM ancestors`,
+      [space.id, populated],
+    ],
+    [
+      "subtree",
+      `WITH RECURSIVE subtree AS (
+        SELECT id,1 AS depth FROM "Folder" WHERE "workspaceId"=$1 AND id=$2
+        UNION ALL SELECT f.id,s.depth+1 FROM "Folder" f JOIN subtree s ON f."parentId"=s.id
+        WHERE f."workspaceId"=$1 AND s.depth<9
+      ) SELECT max(depth)::int FROM subtree`,
+      [space.id, rootFolder],
+    ],
+  ] as [string, string, string[]][]) {
+    const plan = await migration.query(
+      "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + query,
+      params,
+    );
+    const details = plan.rows[0]["QUERY PLAN"][0];
+    const node = details.Plan;
+    process.stdout.write(
+      "resource " +
+        table +
+        " plan: " +
+        summarizePlan(node) +
+        " execution=" +
+        details["Execution Time"] +
+        "ms hits=" +
+        node["Shared Hit Blocks"] +
+        " reads=" +
+        node["Shared Read Blocks"] +
+        "\n",
+    );
+  }
+}, 30000);
+
+test("resource limits count archived metadata and preserve a complete bounded listing", async () => {
+  const space = await owner.create("Collection limits");
+  await migration.query(
+    `
+    INSERT INTO "Folder"("workspaceId",name,"creatorId","modifierId")
+    SELECT $1,'Limit folder '||n,$2,$2 FROM generate_series(1,499) n
+  `,
+    [space.id, owner.account.id],
+  );
+  await migration.query(
+    `
+    WITH docs AS (
+      INSERT INTO "Document"("workspaceId",title,"creatorId","modifierId")
+      SELECT $1,'Limit document '||n,$2,$2 FROM generate_series(1,1999) n RETURNING id
+    )
+    INSERT INTO "DocumentGeneration"("documentId",number,"creatorId") SELECT id,1,$2 FROM docs
+  `,
+    [space.id, owner.account.id],
+  );
+  const folder = await createItem(owner, space, "folders", "Last folder");
+  const doc = await createItem(owner, space, "documents", "Last document");
+  const full = await owner.json<ResourceTree>(path(space) + "/tree");
+  expect(full.folders).toHaveLength(500);
+  expect(full.documents).toHaveLength(2000);
+  expect((await transition(owner, space, folder, "archive")).status).toBe(201);
+  expect((await transition(owner, space, doc, "archive")).status).toBe(201);
+  for (const kind of ["folders", "documents"] as const) {
+    expect(
+      (
+        await owner.request(resources(space, kind), "POST", {
+          name: "Over capacity",
+          parentId: "",
+        })
+      ).status,
+    ).toBe(409);
+  }
+  const current = await owner.json<ResourceTree>(path(space) + "/tree");
+  const trash = await owner.json<ResourceTree>(path(space) + "/trash");
+  expect(current.folders).toHaveLength(499);
+  expect(current.documents).toHaveLength(1999);
+  expect(trash.folders.map((item) => item.id)).toEqual([folder.id]);
+  expect(trash.documents.map((item) => item.id)).toEqual([doc.id]);
 }, 30000);
